@@ -15,6 +15,7 @@ function h(tag, attrs, ...kids) {
     if (v == null || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'value' || k === 'checked') el[k] = v;
+    else if (k === 'style') el.style.cssText = v; // niet als attribuut: dat blokkeert de beveiliging (CSP) online
     else el.setAttribute(k, v === true ? '' : v);
   }
   el.append(...kids.flat(9).filter((k) => k != null && k !== false));

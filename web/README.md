@@ -19,7 +19,7 @@ git switch webapp
 git fetch upstream
 git merge upstream/main
 python3 -m unittest discover web/tests
-node --test web/tests/search.test.js
+node --test web/tests/search.test.js web/tests/proxy.test.js
 ```
 
 Slagen de tests, dan werkt de app nog samen met de nieuwe versie. Onze code staat alleen in `web/`, `sources/` en `.claude/settings.json`, dus conflicten zijn zeldzaam. Een pull request maak je altijd naar je eigen fork, nooit naar het origineel.
@@ -39,6 +39,25 @@ Dit werkt pas als de branch `webapp` naar GitHub gepusht is. Stel op een nieuw t
 
 Loopt alleen de data fout, maak ze dan opnieuw met `python3 web/prepare.py --force`. De mappen `web/data/` en `web/.cache/` mag je altijd wissen. Je bewaarde selectie staat in je browser, niet in dit project.
 
+## Online zetten op Vercel
+
+Alles staat klaar, er is nog niets online gezet. Je hebt een Vercel-project nodig dat gekoppeld is aan je fork.
+
+1. Push de branch `webapp` naar je fork.
+2. Kies in Vercel **Add New, Project** en importeer `consortium-finder-odisee`.
+3. Zet **Root Directory** op `web`. Laat de optie aan om bestanden buiten die map mee te nemen.
+4. Voeg bij **Environment Variables** `APP_WACHTWOORD` toe, met minstens 12 tekens. Kies een nieuw wachtwoord dat je nergens anders gebruikt. Zonder die variabele blijft de site dicht.
+5. Start de eerste deployment. Zet daarna bij de productie-omgeving de branch op `webapp`, zolang die niet in `main` zit, en bouw opnieuw.
+6. Open de site in een privévenster. Je moet eerst het wachtwoord krijgen.
+
+Goed om te weten:
+
+- Het wachtwoord geldt voor alle bestanden, ook voor de data. Een toestel blijft 30 dagen aangemeld. Een nieuw wachtwoord en een nieuwe deployment melden iedereen af.
+- Deel het vaste productieadres. Voorbeeldversies (previews) vragen standaard ook een Vercel-account.
+- De data wordt opgehaald tijdens de bouw. Kies wekelijks **Redeploy** om ze te vernieuwen. Vergeet je dat, dan waarschuwt de app na twee weken. Verlopen calls verdwijnen altijd vanzelf.
+- Het gratis Hobby-plan is alleen voor persoonlijk of niet-commercieel gebruik. Volgens de voorwaarden mag Vercel de inhoud bij dat plan ook gebruiken om AI-modellen te trainen. Bespreek met Odisee of dat past, of kies een betaald plan.
+- Bij Vercel komen wel gewone toegangslogs terecht, zoals IP-adres en opgevraagd bestand. De zoekopdracht achter de `#` zit daar niet in. Het nummer van het geladen indexbestand geeft hoogstens een ruwe aanwijzing.
+
 ## Hoe het werkt
 
 | Bestand | Taak |
@@ -48,6 +67,7 @@ Loopt alleen de data fout, maak ze dan opnieuw met `python3 web/prepare.py --for
 | `start.py` | werkt de data bij en toont de app op je eigen computer |
 | `search.js` | zoeklogica in de browser |
 | `app.js`, `app.css`, `export.js` | schermen, stijl en CSV-export |
+| `vercel.json`, `build.py`, `proxy.js` | instellingen, bouw en gedeeld wachtwoord voor Vercel |
 | `termen.json` | Nederlandse woorden met hun Engelse zoektermen |
 | `themas.json` | de vijf thema's op het startscherm |
 

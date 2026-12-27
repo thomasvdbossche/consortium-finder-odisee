@@ -1,3 +1,6 @@
 data/
 data.nieuw/
 .cache/
+dist/
+.vercel/
+.env*
