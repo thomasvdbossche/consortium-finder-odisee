@@ -1,0 +1,7 @@
+[
+  {"id": "zorg", "label": "Zorg", "icon": "heart-pulse", "terms": ["healthcare", "health care", "nursing", "long-term care", "patients"]},
+  {"id": "onderwijs", "label": "Onderwijs", "icon": "graduation-cap", "terms": ["education", "teachers", "schools", "lifelong learning"]},
+  {"id": "sociaal-werk", "label": "Sociaal werk", "icon": "handshake", "terms": ["social work", "social inclusion", "social services", "poverty", "vulnerable groups"]},
+  {"id": "biotech-voeding", "label": "Biotech en voeding", "icon": "wheat", "terms": ["biotechnology", "food systems", "fermentation", "food safety"]},
+  {"id": "mensgerichte-ai", "label": "Mensgerichte AI", "icon": "brain-circuit", "terms": ["human-centred AI", "human-centric AI", "trustworthy AI", "responsible AI", "ethical AI"]}
+]
