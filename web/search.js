@@ -62,3 +62,53 @@ export function snippet(text, terms, size = 190) {
   if (to < flat.length) to = flat.lastIndexOf(' ', to);
   return (from ? '… ' : '') + flat.slice(from, to) + (to < flat.length ? ' …' : '');
 }
+
+/* ---------- projecten: zoeken in de vooraf gemaakte index (zie prepare.py) ---------- */
+
+/** FNV-1a: in welk indexbestand staat deze sleutel? */
+export function shard(key, shards) {
+  let x = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) x = Math.imul(x ^ key.charCodeAt(i), 0x01000193) >>> 0;
+  return x % shards;
+}
+const undelta = (list) => { let n = 0; return list.map((d) => (n += d)); };
+
+/**
+ * Projecten waarin een term als woordgroep voorkomt.
+ * Geeft Map(projectnummer -> [{term, where: 'kern' | 'samenvatting'}]); kern is titel of trefwoorden.
+ * ponytail: een term van drie of meer woorden wordt herkend via paren van opeenvolgende woorden.
+ * In theorie kunnen die paren verspreid staan; een index op positie lost dat op als het ooit stoort.
+ */
+export async function projectHits(terms, getShard, shards) {
+  const found = new Map();
+  await Promise.all(terms.map(async (term) => {
+    const w = norm(term).trim().split(' ').filter(Boolean);
+    if (!w.length) return [];
+    const keys = w.length === 1 ? w : w.slice(1).map((x, i) => `${w[i]} ${x}`);
+    const lists = await Promise.all(keys.map(async (k) => {
+      const data = await getShard(shard(k, shards));
+      const [core, rest] = (Object.hasOwn(data, k) ? data[k] : [[], []]).map(undelta);
+      return { core: new Set(core), all: new Set([...core, ...rest]) };
+    }));
+    return [...lists[0].all].filter((n) => lists.every((l) => l.all.has(n)))
+      .map((n) => [n, { term, where: lists.every((l) => l.core.has(n)) ? 'kern' : 'samenvatting' }]);
+  })).then((all) => { for (const [n, hit] of all.flat()) found.set(n, [...(found.get(n) || []), hit]); });
+  return found;
+}
+
+/** Telt per organisatie de projecten waarin ze meewerkte. Zonder `ruim` telt alleen titel of trefwoorden. */
+export function rankPartners(data, hits, ruim) {
+  const orgs = new Map(); let n = 0;
+  for (const [i, h] of hits) {
+    if (!ruim && !h.some((x) => x.where === 'kern')) continue;
+    n++;
+    for (const l of data.links[i]) {
+      const k = l >> 1;
+      if (!orgs.has(k)) { const [id, name, country, kind, url] = data.orgs[k]; orgs.set(k, { id, name, country, kind, url, p: [], c: [] }); }
+      orgs.get(k).p.push(i); if (l & 1) orgs.get(k).c.push(i);
+    }
+  }
+  const jaar = (i) => data.projects[i][3]; const kern = (i) => hits.get(i).some((x) => x.where === 'kern');
+  for (const o of orgs.values()) o.p.sort((a, b) => kern(b) - kern(a) || jaar(b).localeCompare(jaar(a)));
+  return { projecten: n, orgs: [...orgs.values()].sort((a, b) => b.p.length - a.p.length || b.c.length - a.c.length || a.name.localeCompare(b.name)) };
+}
