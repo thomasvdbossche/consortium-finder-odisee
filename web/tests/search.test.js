@@ -76,3 +76,8 @@ test('Nederlandse termen worden vertaald, Engelse blijven staan', () => {
   assert.deepEqual(lijktOp('zorgverlening', l), ['zorg']);
   assert.deepEqual(lijktOp('ai', l), []);
 });
+
+test('csv: scheidingsteken, aanhalingstekens, getallen en formules', async () => {
+  const { csv } = await import('../export.js');
+  assert.equal(csv(['A', 'B'], [['x;y "z"', 12.5], ['=SOM(1)', null], ['a\nb', -3]]), '\ufeffA;B\r\n"x;y ""z""";12,5\r\n\'=SOM(1);\r\na b;-3\r\n');
+});

@@ -200,3 +200,19 @@ dialog { border: 0; padding: 0; color: inherit; } dialog::backdrop { background:
 /* zoektermen bij partners */
 .p-termen { display: grid; grid-template-columns: minmax(0, 1fr) 23rem; gap: 1rem 3rem; align-items: end; margin-top: 1.5rem; } .p-termen .zoek:only-child { grid-column: 1 / -1; max-width: 34rem; } .partners .themas-licht { margin-top: 1.25rem; }
 @media (max-width: 64rem) { .p-termen { grid-template-columns: 1fr; } }
+
+/* selectie en afdruk */
+.papier { display: none; }
+.selectie .bewaard > li { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: .25rem 1.5rem; } .selectie .bewaard > li.b-call { grid-template-columns: minmax(0, 1fr) 11.5rem 44px; } .bewaard p { margin-top: .25rem; font-size: 1rem; } .bewaard p b { color: var(--inkt); font-weight: 650; }
+@media (max-width: 40rem) { .selectie .bewaard > li.b-call { grid-template-columns: minmax(0, 1fr) 44px; } .selectie .bewaard > li.b-call .save { grid-area: 1 / 2; } .selectie .bewaard > li.b-call .feiten { grid-row: 2; } }
+@page { size: A4; margin: 16mm 15mm; }
+@media print {
+  html { font-size: 10pt; } body { display: block; background: none; font-size: 10pt; }
+  .top nav, .foot, .scherm, .save, .filters, .balk, .zoek, .chip .ic, .tekstknop, .btn, .terug, .landen .klein, .snel, .ring, .skip, .ext .ic, .ruim, .optie { display: none !important; }
+  .top { border: 0; } .top .wrap { min-height: 0; } .brand { font-size: 13pt; } .wrap { width: 100%; }
+  .papier { display: block; max-width: none; } .selectie, .detail { padding-top: 4mm; } .selectie h1 { font-size: 22pt; } .selectie h2 { margin: 7mm 0 2mm; font-size: 14pt; break-after: avoid; }
+  .calls, .orgs, .bewaard { border: 0; border-top: 1.5pt solid var(--navy); border-radius: 0; background: none; }
+  .selectie .bewaard > li { padding: 3mm 0; break-inside: avoid; grid-template-columns: 1fr; } .selectie .bewaard > li.b-call { grid-template-columns: 1fr 42mm !important; }
+  .bewaard h3 a { text-decoration: none; } .bewaard .ext::after { content: " (" attr(href) ")"; font-size: 8pt; overflow-wrap: anywhere; }
+  .feiten { gap: 1.5mm; } .partners { border: 0; padding: 6mm 0 0; margin-top: 4mm; } .p-grid { display: block; } .proza.kort { max-height: none; mask-image: none; } .res { display: block; } .kern { print-color-adjust: exact; } .sb i { print-color-adjust: exact; } .org, .call { break-inside: avoid; }
+}

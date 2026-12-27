@@ -1,4 +1,5 @@
 import { lijktOp, matchCall, prepare, projectHits, ranges, rankPartners, snippet, vertaal } from './search.js';
+import { csv, download } from './export.js';
 
 /* ---------- hulpjes ---------- */
 const $ = (s) => document.querySelector(s);
@@ -113,14 +114,23 @@ function naamVan(r) {
 
 /* ---------- selectie, alleen in deze browser ---------- */
 const KEY = 'consortiumzoeker-selectie';
-let sel = { calls: {}, partners: {} };
-try { sel = { ...sel, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* leeg beginnen */ }
+let sel;
+function leesSelectie() {
+  const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+  let s = {};
+  try { s = obj(JSON.parse(localStorage.getItem(KEY))); } catch { /* onleesbaar of geblokkeerd: leeg beginnen */ }
+  sel = { calls: obj(s.calls), partners: obj(s.partners) };
+}
+leesSelectie();
+addEventListener('storage', (e) => { if (e.key === KEY || e.key === null) { leesSelectie(); render(); } }); // ander tabblad
+function bewaar() {
+  try { localStorage.setItem(KEY, JSON.stringify(sel)); return true; } catch { return false; }
+}
 function toggle(kind, id, item, naam) {
   const had = sel[kind][id];
   if (had) delete sel[kind][id]; else sel[kind][id] = item;
-  let ok = true;
-  try { localStorage.setItem(KEY, JSON.stringify(sel)); } catch { ok = false; }
-  meld(ok ? `${naam} ${had ? 'verwijderd uit' : 'bewaard in'} je selectie` : 'Bewaren lukt niet in deze browser');
+  const ok = bewaar();
+  meld(ok ? `${naam} ${had ? 'verwijderd uit' : 'bewaard in'} je selectie` : 'Bewaren lukt niet in deze browser: je selectie verdwijnt als je de pagina sluit');
   render();
 }
 const meld = (t) => { $('#melding').textContent = t; };
@@ -269,7 +279,7 @@ function callRij(c, hits, r) {
 /** Een momentopname: de selectie blijft leesbaar als de data later verandert. */
 const bewaarPartner = (o, d, r) => ({ id: o.id, name: o.name, country: o.country, kind: o.kind, url: webadres(o.url), n: o.p.length, c: o.c.length, q: r.terms.join(','), nl: r.nl.join(','), ruim: r.p.get('ruim') === 'ja', built: info.built,
   projecten: o.p.slice(0, 5).map((i) => ({ naam: d.projects[i][1] || d.projects[i][0], titel: d.projects[i][2], url: projectUrl(d, d.projects[i]) })) });
-const bewaarCall = (c, r) => ({ id: c.id, title: c.title, deadline: c.deadline, q: r.terms.join(',') });
+const bewaarCall = (c, r) => ({ id: c.id, title: c.title, deadline: c.deadline, url: c.url, q: r.terms.join(','), nl: r.nl.join(',') });
 /** Zinvolle suggesties: lijkende Nederlandse termen, of losse woorden die wel iets opleveren. */
 function hulp(r) {
   const alle = lijst(); const nl = [...new Set(r.terms.flatMap((t) => lijktOp(t, alle)))].slice(0, 5);
@@ -393,14 +403,40 @@ function orgRij(o, d, hits, r, s) {
 
 function selectie() {
   document.title = 'Mijn selectie | Consortiumzoeker';
-  const cs = Object.values(sel.calls), ps = Object.values(sel.partners);
-  const rij = (kind, x, titel, sub, href) => h('li', null, h('div', null, h('h3', null, href ? h('a', { href, lang: 'en' }, titel) : titel), h('p', null, sub)), saveBtn(kind, x.id, x, titel));
+  // Calls altijd met de nieuwste gegevens tonen; staat een call er niet meer in, dan is de deadline voorbij.
+  const cs = Object.values(sel.calls).map((x) => ({ x, c: info.calls.find((c) => c.id === x.id) })).sort((a, b) => a.x.deadline.localeCompare(b.x.deadline));
+  const ps = Object.values(sel.partners).sort((a, b) => land(a.country).localeCompare(land(b.country), 'nl') || a.name.localeCompare(b.name));
+  if (!cs.length && !ps.length) return h('div.wrap.selectie', null, h('h1', { tabindex: -1 }, 'Mijn selectie'), h('div.leegblok', null, h('p', null, 'Je selectie is nog leeg. Bewaar calls en partners met het bladwijzericoon. Ze blijven alleen in deze browser staan.'), h('a.btn.primary', { href: '#/' }, 'Zoek calls')));
+  const over = (x) => (x.nl || x.q || '').split(',').join(', ');
   return h('div.wrap.selectie', null, h('h1', { tabindex: -1 }, 'Mijn selectie'),
-    !cs.length && !ps.length ? h('div.leegblok', null, h('p', null, 'Je selectie is nog leeg. Bewaar calls en partners met het bladwijzericoon. Ze blijven alleen in deze browser staan.'), h('a.btn.primary', { href: '#/' }, 'Zoek calls'))
-      : [h('p.uitleg', null, 'Alleen in deze browser bewaard. Afdrukken en exporteren komt na dit ontwerp.'),
-        cs.length > 0 && [h('h2', null, veel(cs.length, 'call', 'calls')), h('ul.bewaard', null, cs.map((x) => rij('calls', x, x.title, `Deadline ${datum(x.deadline)}, ${dagen(x.deadline) < 0 ? 'voorbij' : nogDagen(x.deadline)}`, link('/call/' + encodeURIComponent(x.id), x.q ? { q: x.q } : ''))))],
-        ps.length > 0 && [h('h2', null, veel(ps.length, 'partner', 'partners')), h('ul.bewaard', null, ps.map((x) => rij('partners', x, x.name, `${land(x.country)}, ${veel(x.n, 'project', 'projecten')} in het thema, ${x.c} keer coördinator`)))]]);
+    h('p.uitleg.scherm', null, 'Alleen in deze browser bewaard. Druk je selectie af, bewaar ze als pdf of open ze in Excel.'),
+    h('p.uitleg.papier', null, `Consortiumzoeker, testversie. Afgedrukt op ${datum(vandaag)}. Gegevens van ${datum(info.built)}.`),
+    h('div.acties.scherm', null,
+      h('button.btn.primary', { type: 'button', id: 'afdrukken', onclick: () => print() }, icon('printer'), 'Afdrukken of pdf'),
+      cs.length > 0 && h('button.btn', { type: 'button', id: 'csv-calls', onclick: () => { download(`calls-${vandaag}.csv`, callsCsv(cs)); meld('Calls gedownload'); } }, icon('download'), 'Calls voor Excel'),
+      ps.length > 0 && h('button.btn', { type: 'button', id: 'csv-partners', onclick: () => { download(`partners-${vandaag}.csv`, partnersCsv(ps)); meld('Partners gedownload'); } }, icon('download'), 'Partners voor Excel'),
+      h('button.tekstknop', { type: 'button', id: 'alles-weg', onclick: () => { if (confirm('Wil je alle bewaarde calls en partners verwijderen? Dit kan je niet ongedaan maken.')) { sel = { calls: {}, partners: {} }; bewaar(); meld('Selectie gewist'); render(); } } }, 'Alles verwijderen')),
+    cs.length > 0 && h('section', null, h('h2', null, veel(cs.length, 'call', 'calls')), h('ul.bewaard', null, cs.map(({ x, c }) => h('li.b-call', null,
+      h('div', null, h('h3', { lang: 'en' }, c ? h('a', { href: link('/call/' + encodeURIComponent(x.id), zoekP(uitSelectie(x))) }, c.title) : x.title), h('p.id', null, x.id, c && ` · ${soortNaam(c)}`),
+        h('p', null, ext(c?.url || x.url, 'Officiële call op het EU-portaal'))),
+      c ? h('div.feiten', null, h('div', null, statusEl(c), h('span', null, opening(c))), h('div', null, h('span.lbl', null, 'Deadline'), deadlineEl(c)), h('div', null, h('span.lbl', null, 'Budget'), budgetEl(c.budget)))
+        : h('div.feiten', null, h('div', null, h('span.status', null, icon('clock'), 'Niet meer in de lijst'), h('span', null, `Laatst bekende deadline: ${datum(x.deadline)}. Kijk op het EU-portaal.`))),
+      saveBtn('calls', x.id, x, `call ${x.title}`))))),
+    ps.length > 0 && h('section', null, h('h2', null, veel(ps.length, 'partner', 'partners')), h('ul.bewaard', null, ps.map((x) => h('li.b-partner', null,
+      h('div', null, h('h3', null, x.name), h('p', null, land(x.country), ' · ', ORG[x.kind] || 'Soort niet in de data'),
+        h('p', null, h('b', null, veel(x.n, 'project', 'projecten')), ` over ${over(x)}, ${x.c} keer coördinator`, x.ruim && ' (ruim gezocht)', `. Gegevens van ${datum(x.built)}.`),
+        h('p.b-proj', null, x.n > x.projecten.length ? 'Enkele projecten: ' : 'Projecten: ', x.projecten.map((p, i) => [i ? ', ' : '', h('a', { href: p.url, target: '_blank', rel: 'noopener', title: p.titel }, p.naam)])),
+        x.url && h('p', null, ext(x.url, 'Website'))),
+      saveBtn('partners', x.id, x, x.name))))),
+    h('p.uitleg.papier', null, 'Bronnen: EU Funding & Tenders Portal en CORDIS, © Europese Unie. Dit is geen officiële dienst van Odisee. Controleer deadline en voorwaarden altijd op het EU-portaal.'));
 }
+const uitSelectie = (x) => ({ terms: (x.q || '').split(',').filter(Boolean), nl: (x.nl || '').split(',').filter(Boolean) });
+const soortNaam = (c) => (c.soort === 'Andere' ? c.type.replace('HORIZON ', '') : `${SOORT[c.soort][0]} (${c.soort})`);
+const callsCsv = (cs) => csv(['Titel', 'Topic-ID', 'Status', 'Deadline', 'Budget (miljoen euro)', 'Verwacht aantal projecten', 'Soort project', 'EU-portaal', 'Gegevens van'],
+  cs.map(({ x, c }) => (c ? [c.title, c.id, c.status === 'OPEN' ? 'Open' : 'Aangekondigd', c.deadline, c.budget?.total ?? 'niet in de data', c.budget?.grants ?? '', soortNaam(c), c.url, info.built]
+    : [x.title, x.id, 'Niet meer in de lijst', x.deadline, '', '', '', x.url, info.built])));
+const partnersCsv = (ps) => csv(['Organisatie', 'Land', 'Soort', 'Projecten in het thema', 'Keer coördinator', 'Gezocht op', 'Voorbeeldprojecten', 'Links naar projecten', 'Website', 'Gegevens van'],
+  ps.map((x) => [x.name, land(x.country), ORG[x.kind] || '', x.n, x.c, x.q.split(',').join(', '), x.projecten.map((p) => p.naam).join(', '), x.projecten.map((p) => p.url).join(' '), x.url || '', x.built]));
 
 const fout = (t) => h('div.wrap.leegblok', { role: 'alert' }, h('h1', { tabindex: -1 }, t), h('p', null, 'Controleer je verbinding en probeer het opnieuw.'), h('button.btn.primary', { type: 'button', onclick: () => render() }, 'Opnieuw proberen'));
 const laden = () => h('div.wrap.laden', { 'aria-busy': 'true' }, h('p', null, 'Calls laden'), Array.from({ length: 5 }, () => h('div.bot')));
