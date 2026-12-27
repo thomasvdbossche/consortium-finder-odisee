@@ -15,7 +15,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def send_head(self):
-        if "/." in self.path or self.path.endswith(".py"):  # cache en scripts niet tonen
+        path = self.translate_path(self.path)
+        if "/." in path[len(self.directory):] or path.endswith(".py"):  # cache en scripts niet tonen
             self.send_error(404)
             return None
         return super().send_head()
@@ -24,13 +25,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+class Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 128  # standaard 5: te weinig als een browser veel bestanden tegelijk vraagt
+
+
 def main():
     if sys.version_info < (3, 9):
         raise SystemExit("Python 3.9 of nieuwer is nodig.")
     built = prepare.update()
     for port in range(8420, 8430):
         try:
-            server = http.server.ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(prepare.WEB)))
+            server = Server(("127.0.0.1", port), partial(Handler, directory=str(prepare.WEB)))
             break
         except OSError:
             continue

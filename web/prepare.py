@@ -23,7 +23,7 @@ import eu_calls  # noqa: E402
 SOURCES = [eu_calls, cordis]
 BASE = "https://raw.githubusercontent.com/madsberggreen/Horizon-Europe-Consortium-Finder/data/"
 CACHE, OUT = WEB / ".cache", WEB / "data"
-VERSION = 1       # verhoog dit als het formaat van web/data/ verandert
+VERSION = 2       # verhoog dit als het formaat van web/data/ verandert
 SHARDS = 256      # de index is verdeeld over zoveel bestanden; één zoekwoord laadt er één
 MIN_PARTNERS = 3  # zoals in analyse_cordis.py: vanaf drie deelnemers is het een consortium
 
