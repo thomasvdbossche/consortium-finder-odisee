@@ -10,7 +10,8 @@ from collections import defaultdict
 from pathlib import Path
 
 SOURCE = {"id": "cordis", "kind": "projects", "name": "CORDIS", "url": "https://cordis.europa.eu/",
-          "project_url": "https://cordis.europa.eu/project/id/{id}"}
+          "project_url": "https://cordis.europa.eu/project/id/{id}",
+          "min_partners": 3}  # zoals in analyse_cordis.py: vanaf drie deelnemers is het een consortium
 FILES = ["cordis/project.csv.gz", "cordis/organization.csv.gz"]
 
 
@@ -30,5 +31,5 @@ def load(data_dir):
     return [{
         "id": p["id"], "acronym": p["acronym"].strip(), "title": p["title"].strip(),
         "summary": p["objective"], "keywords": [k.strip() for k in p["keywords"].split(",") if k.strip()],
-        "start": p["startDate"], "end": p["endDate"], "partners": list(partners[p["id"]].values()),
+        "url": "", "start": p["startDate"], "end": p["endDate"], "partners": list(partners[p["id"]].values()),
     } for p in rows(Path(data_dir) / FILES[0])]

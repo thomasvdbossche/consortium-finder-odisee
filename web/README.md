@@ -1,6 +1,6 @@
 # Consortiumzoeker
 
-Webapp waarmee je open en aangekondigde Horizon Europe-calls vindt, met organisaties die al rond hetzelfde onderwerp samenwerkten. Testversie, geen officiële dienst van Odisee.
+Webapp waarmee je open en aangekondigde Horizon Europe-calls vindt, met organisaties die al rond hetzelfde onderwerp samenwerkten en projecten van de 13 Vlaamse hogescholen. Testversie, geen officiële dienst van Odisee.
 
 ## Lokaal starten
 
@@ -10,7 +10,7 @@ Je hebt alleen Python 3.9 of nieuwer nodig. In de hoofdmap van dit project:
 python3 web/start.py
 ```
 
-De eerste keer haalt de app ongeveer 25 MB data op. Daarna opent je browser vanzelf. Bij elke start kijkt de app of er nieuwere data is. Zonder internet gebruikt ze de vorige. Stoppen doe je met Ctrl+C.
+De eerste keer haalt de app de data op. Dat duurt ongeveer een minuut. Daarna opent je browser vanzelf. Bij elke start kijkt de app of er nieuwere data is. Zonder internet gebruikt ze de vorige. FRIS wordt hoogstens één keer per week opnieuw opgehaald, samen met nieuwe EU-data. Stoppen doe je met Ctrl+C.
 
 ## Updates van het origineel binnenhalen
 
@@ -78,8 +78,18 @@ Zoekregels:
 - Een term van meerdere woorden moet als woordgroep voorkomen. Enkelvoud en meervoud tellen als hetzelfde woord.
 - Meerdere termen verruimen de zoekopdracht: één ervan volstaat.
 - Voor partners tellen projecten met minstens drie deelnemers en de term in titel of trefwoorden. Met "Zoek ruimer" telt ook de samenvatting.
+- Vlaamse hogescholen staan apart. Daar telt elk project mee, ook zonder partners. Een project dat meerdere hogescholen met dezelfde titel en hetzelfde startjaar invoerden, telt één keer.
 - Zoekterm en filters staan achter de `#` in het webadres. Dat deel stuurt een browser niet naar de server.
+
+## FRIS
+
+[fris.py](../sources/fris.py) leest de open webservice van FRIS per hogeschool. Goed om te weten:
+
+- Bladeren werkt daar niet: elke pagina geeft dezelfde projecten. We vragen daarom alles van een hogeschool in één keer en controleren of het aantal klopt.
+- Het antwoord bevat namen en contactgegevens van onderzoekers. Die worden niet uitgelezen en komen niet op schijf.
+- Is FRIS niet bereikbaar, dan blijft de vorige versie in gebruik. Is er nog geen, dan werkt de app zonder dat onderdeel en probeert ze het bij de volgende start opnieuw.
+- Een nieuwe schrijfwijze van een hogeschool voeg je toe bij `ALIASES`.
 
 ## Bronnen en licentie
 
-Gebouwd op [Horizon Europe Consortium Finder](https://github.com/madsberggreen/Horizon-Europe-Consortium-Finder) van Mads Lykke Berggreen, MIT-licentie, zie [LICENSE](../LICENSE). Data: EU Funding & Tenders Portal en CORDIS, © Europese Unie. Lettertype: Source Sans 3 (SIL OFL 1.1, zie `fonts/`). Iconen: Lucide (ISC).
+Gebouwd op [Horizon Europe Consortium Finder](https://github.com/madsberggreen/Horizon-Europe-Consortium-Finder) van Mads Lykke Berggreen, MIT-licentie, zie [LICENSE](../LICENSE). Data: EU Funding & Tenders Portal en CORDIS, © Europese Unie, en FRIS, Vlaamse overheid. Lettertype: Source Sans 3 (SIL OFL 1.1, zie `fonts/`). Iconen: Lucide (ISC).

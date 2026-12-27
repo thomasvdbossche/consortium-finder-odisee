@@ -25,6 +25,7 @@ Deze afspraken gelden voor `web/` en `sources/`. De CLAUDE.md in de hoofdmap is 
 - Geen framework en geen npm-pakketten. Python: alleen de standaardbibliotheek.
 - Data, sleutels en persoonsgegevens komen nooit in Git: de fork is publiek.
 - Tekst uit de data gaat via `h()` in de pagina, nooit via `innerHTML`.
+- Tel projecten uit CORDIS en FRIS nooit samen. Lees uit FRIS geen gegevens van personen uit.
 - Verander je het formaat van `web/data/`, verhoog dan `VERSION` in `prepare.py`.
 - Tests: `python3 -m unittest discover web/tests` en `node --test web/tests/search.test.js web/tests/proxy.test.js`.
 - Online bestanden staan in de lijst `PUBLIC` in `build.py`. Het wachtwoord staat alleen in `APP_WACHTWOORD` bij Vercel.

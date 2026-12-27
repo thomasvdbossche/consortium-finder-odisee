@@ -65,9 +65,9 @@ async function loadCalls() {
 }
 
 /** Projecten met hun treffers voor deze termen. De index komt in kleine stukken binnen. */
-async function zoekProjecten(terms) {
-  const [data, hits] = await Promise.all([load('data/projects.json'),
-    projectHits(terms, (n) => load(`data/index/${n}.json`), info.shards)]);
+async function zoekProjecten(terms, bron) {
+  const [data, hits] = await Promise.all([load(`data/${bron}/projects.json`),
+    projectHits(terms, (n) => load(`data/${bron}/index/${n}.json`), info.shards)]);
   return { data, hits };
 }
 
@@ -292,8 +292,9 @@ function callRij(c, hits, r) {
     saveBtn('calls', c.id, bewaarCall(c, r), `call ${c.title}`));
 }
 /** Een momentopname: de selectie blijft leesbaar als de data later verandert. */
-const bewaarPartner = (o, d, r) => ({ id: o.id, name: o.name, country: o.country, kind: o.kind, url: webadres(o.url), n: o.p.length, c: o.c.length, q: r.terms.join(','), nl: r.nl.join(','), ruim: r.p.get('ruim') === 'ja', built: info.built,
-  projecten: o.p.slice(0, 5).map((i) => ({ naam: d.projects[i][1] || d.projects[i][0], titel: d.projects[i][2], url: projectUrl(d, d.projects[i]) })) });
+const selId = (o, bron) => (bron.id === 'cordis' ? o.id : `${bron.id}-${o.id}`); // een hogeschool kan in beide bronnen staan
+const bewaarPartner = (o, d, r, bron) => ({ id: selId(o, bron), bron: bron.name, name: o.name, country: o.country, kind: o.kind, url: webadres(o.url), n: o.p.length, c: bron.id === 'cordis' ? o.c.length : null, q: r.terms.join(','), nl: r.nl.join(','), ruim: r.p.get('ruim') === 'ja', built: bron.built,
+  projecten: o.p.slice(0, 5).map((i) => ({ naam: d.projects[i][1] || d.projects[i][bron.id === 'cordis' ? 0 : 2], titel: d.projects[i][2], url: projectUrl(bron, d.projects[i]) })) });
 const bewaarCall = (c, r) => ({ id: c.id, title: c.title, deadline: c.deadline, url: c.url, q: r.terms.join(','), nl: r.nl.join(',') });
 /** Zinvolle suggesties: lijkende Nederlandse termen, of losse woorden die wel iets opleveren. */
 function hulp(r) {
@@ -362,30 +363,42 @@ async function partners(r, s) {
   const zoeker = h('div.p-termen', null, r.terms.length > 0 && termenBlok(r), zoekVeld('zoek-partner', r.terms.length ? 'Term toevoegen' : 'Onderwerp', r.terms.length ? 'Toevoegen' : 'Zoeken', r.terms.length ? 'Extra term' : 'Bijvoorbeeld dementie'));
   if (!r.terms.length) return [h('p.uitleg', null, 'Kies een onderwerp om te zien welke organisaties er al rond samenwerkten.'), zoeker,
     h('ul.themas-licht', null, themas.map((t) => h('li', null, h('button.btn', { type: 'button', id: 'thema-' + t.id, onclick: () => setParams(themaP(t)) }, icon(t.icon), t.label))))];
+  const fris = bronVan('fris'); const vlaams = r.p.get('bron') === 'fris' && fris && !fris.missing;
+  const bron = vlaams ? fris : bronVan('cordis');
+  const wissel = fris && (fris.missing ? h('p.bron', null, 'De projecten van Vlaamse hogescholen (FRIS) zijn nu niet beschikbaar. Ze komen terug zodra de bron weer bereikbaar is.')
+    : h('div.snel.bronkeuze', { role: 'group', 'aria-label': 'Waar zoeken' }, [['', 'Horizon Europe'], ['fris', 'Vlaamse hogescholen']].map(([v, l]) =>
+      h('button', { type: 'button', id: 'bron-' + (v || 'cordis'), 'aria-pressed': String(vlaams ? v === 'fris' : !v), onclick: () => { s.n = 15; s.open.clear(); s.alle.clear(); setParams({ bron: v, land: '' }); } }, l))));
   let d, hits;
-  try { ({ data: d, hits } = await zoekProjecten(r.terms)); } catch (e) {
+  try { ({ data: d, hits } = await zoekProjecten(r.terms, bron.id)); } catch (e) {
     console.error(e);
-    return h('div.leegblok', { role: 'alert' }, h('p', null, 'De partners konden niet geladen worden. Controleer je verbinding en probeer het opnieuw.'), h('button.btn.primary', { type: 'button', id: 'opnieuw', onclick: () => render() }, 'Opnieuw proberen'));
+    return [wissel, h('div.leegblok', { role: 'alert' }, h('p', null, 'De partners konden niet geladen worden. Controleer je verbinding en probeer het opnieuw.'), h('button.btn.primary', { type: 'button', id: 'opnieuw', onclick: () => render() }, 'Opnieuw proberen'))];
   }
   const ruim = r.p.get('ruim') === 'ja';
-  const { projecten, orgs } = rankPartners(d, hits, ruim);
+  const { projecten, orgs: alleOrgs } = rankPartners(d, hits, ruim);
+  // In FRIS tonen we de hogescholen zelf; hun partners staan bij elk project.
+  const orgs = vlaams ? alleOrgs.filter((o) => o.kind) : alleOrgs;
   const meer = hits.size - projecten; // projecten die er met ruimer zoeken bij komen
-  const bron = info.sources.find((x) => x.kind === 'projects');
   const keuze = (ruim || meer > 0) && h('label.optie.ruim', null, h('input', { type: 'checkbox', id: 'ruim', checked: ruim, onchange: (e) => { s.n = 15; setParams({ ruim: e.target.checked ? 'ja' : '' }); } }),
     h('span', null, 'Zoek ruimer', meer > 0 && h('span.n', null, ` ${nl.format(meer)} extra`), h('small', null, 'Tel ook projecten mee waar de term alleen in de samenvatting staat, niet in titel of trefwoorden.')));
-  if (!orgs.length) return [zoeker, h('div.leegblok', null, h('h3', null, 'Geen projecten gevonden'),
-    h('p', null, meer > 0 ? `De term staat niet in een titel of trefwoord, wel in de samenvatting van ${veel(meer, 'project', 'projecten')}.` : 'Geen enkel project met minstens drie deelnemers bevat deze woorden. Voeg een ruimere Engelse term toe.'),
+  if (!orgs.length) return [wissel, zoeker, h('div.leegblok', null, h('h3', null, 'Geen projecten gevonden'),
+    h('p', null, meer > 0 ? `De term staat niet in een titel of trefwoord, wel in de samenvatting van ${veel(meer, 'project', 'projecten')}.` : `Geen enkel project ${vlaams ? 'van de Vlaamse hogescholen' : `met minstens ${bron.min_partners} deelnemers`} bevat deze woorden. Voeg een ruimere Engelse term toe.`),
     meer > 0 && h('button.btn.primary', { type: 'button', id: 'ruim-knop', onclick: () => setParams({ ruim: 'ja' }) }, 'Zoek ruimer'))];
+  const weinig = projecten < 10 && meer > 0 && !ruim && h('p.uitleg', null, 'Dit zijn weinig projecten. Zoek ruimer of voeg een term toe voor een beter beeld.');
+  if (vlaams) return [wissel,
+    h('p.uitleg', null, `Vlaamse hogescholen met ${veel(projecten, 'onderzoeksproject', 'onderzoeksprojecten')} over ${naamVan(r)}. Het gaat vaak om Vlaamse financiering, dus vergelijk de aantallen niet met Horizon Europe.`),
+    zoeker, keuze, weinig,
+    h('p.bron.boven', null, `Bron: ${bron.name}, het onderzoeksportaal van de Vlaamse overheid, gegevens van ${datum(bron.built)}.`),
+    h('ul.orgs', null, orgs.map((o) => orgRij(o, d, hits, r, s, bron)))];
   const perLand = {}; for (const o of orgs) { o.country ||= ONBEKEND; perLand[o.country] = (perLand[o.country] || 0) + 1; }
   const volg = Object.entries(perLand).sort((a, b) => b[1] - a[1]);
   const top = volg.slice(0, 8); if (perLand.BE && !top.some(([l]) => l === 'BE')) top.push(['BE', perLand.BE]);
   const gekozen = r.p.get('land') || ''; const rijen = gekozen ? orgs.filter((o) => o.country === gekozen) : orgs;
   const kies = (l) => { s.n = 15; s.open.clear(); setParams({ land: l }); };
   const max = volg[0][1];
-  return [
-    h('p.uitleg', null, `Organisaties die al samenwerkten in ${veel(projecten, 'project', 'projecten')} van Horizon Europe over ${naamVan(r)}, telkens met minstens ${info.minPartners} deelnemers. Ze zijn niet aan deze call verbonden: de lijst toont ervaring met het thema.`),
+  return [wissel,
+    h('p.uitleg', null, `Organisaties die al samenwerkten in ${veel(projecten, 'project', 'projecten')} van Horizon Europe over ${naamVan(r)}, telkens met minstens ${bron.min_partners} deelnemers. Ze zijn niet aan deze call verbonden: de lijst toont ervaring met het thema.`),
     zoeker, keuze,
-    projecten < 10 && meer > 0 && !ruim && h('p.uitleg', null, 'Dit zijn weinig projecten. Zoek ruimer of voeg een term toe voor een beter beeld.'),
+    weinig,
     h('div.p-grid', null,
       h('div.landen', null, h('h3', { id: 'land-titel' }, 'Organisaties per land'),
         h('ul', { 'aria-labelledby': 'land-titel' }, top.map(([l, n]) => h('li' + (l === 'BE' ? '.thuis' : ''), null, h('button.staaf' + (l === 'BE' ? '.be' : ''), { type: 'button', id: 'staaf-' + l, 'aria-pressed': String(gekozen === l), 'aria-label': `${land(l)}, ${veel(n, 'organisatie', 'organisaties')}`, onclick: () => kies(gekozen === l ? '' : l) }, h('span.sl', null, land(l)), h('span.sb', null, h('i', { style: `width:${(100 * n / max).toFixed(1)}%` })), h('span.sn', null, nl.format(n)))))),
@@ -394,27 +407,33 @@ async function partners(r, s) {
         h('div.balk', null, h('p.aantal', null, h('strong', null, veel(rijen.length, 'organisatie', 'organisaties')), gekozen ? ` in ${land(gekozen)}` : ` uit ${veel(volg.length, 'land', 'landen')}`),
           h('div.snel', { role: 'group', 'aria-label': 'Snel filteren' }, [['', 'Alle landen'], ['BE', 'België']].map(([v, l]) => h('button', { type: 'button', id: 'snel-' + (v || 'alle'), 'aria-pressed': String(gekozen === v), onclick: () => kies(v) }, l))),
           h('label.sorteer', null, 'Land', h('select', { id: 'land', onchange: (e) => kies(e.target.value) }, h('option', { value: '' }, 'Alle landen'), volg.map(([l, n]) => [land(l), l, n]).sort((a, b) => a[0].localeCompare(b[0], 'nl')).map(([naam, l, n]) => h('option', { value: l, selected: l === gekozen }, `${naam} (${n})`))))),
-        h('p.bron', null, `De coördinator leidt een project en is het aanspreekpunt voor de Europese Commissie. Bron: ${bron.name}, gegevens van ${datum(info.built)}.`),
-        rijen.length ? h('ul.orgs', null, rijen.slice(0, s.n).map((o) => orgRij(o, d, hits, r, s))) : h('div.leegblok', null, h('p', null, `Geen organisaties uit ${land(gekozen)} voor deze termen.`), h('button.btn', { type: 'button', id: 'alle-landen', onclick: () => kies('') }, 'Toon alle landen')),
+        h('p.bron', null, `De coördinator leidt een project en is het aanspreekpunt voor de Europese Commissie. Bron: ${bron.name}, gegevens van ${datum(bron.built)}.`),
+        rijen.length ? h('ul.orgs', null, rijen.slice(0, s.n).map((o) => orgRij(o, d, hits, r, s, bron))) : h('div.leegblok', null, h('p', null, `Geen organisaties uit ${land(gekozen)} voor deze termen.`), h('button.btn', { type: 'button', id: 'alle-landen', onclick: () => kies('') }, 'Toon alle landen')),
         rijen.length > s.n && h('button.btn.meer', { type: 'button', id: 'meer-orgs', onclick: () => { s.n += 15; render(); } }, `Toon meer, nog ${nl.format(rijen.length - s.n)}`)))];
 }
-const projectUrl = (d, p) => info.sources[p[5]].project_url.replace('{id}', encodeURIComponent(p[0]));
+const bronVan = (id) => info.sources.find((x) => x.id === id);
+/** Eigen pagina van het project, anders het vaste adres bij de bron. Kan ontbreken. */
+const projectUrl = (bron, p) => webadres(p[5]) || bron.project_url?.replace('{id}', encodeURIComponent(p[0])) || null;
 /** Webadres uit CORDIS: alleen http(s), anders niets tonen. */
 function webadres(u) {
   if (!u) return null;
   try { const x = new URL(/^[a-z]+:/i.test(u) ? u : 'https://' + u); return /^https?:$/.test(x.protocol) && x.hostname.includes('.') ? x.href : null; } catch { return null; }
 }
-function orgRij(o, d, hits, r, s) {
-  const open = s.open.has(o.id);
+function samenMet(o, d, i) {
+  const namen = d.links[i].map((l) => d.orgs[l >> 1]).filter((x) => x[0] !== o.id).map((x) => x[1]).sort((a, b) => a.localeCompare(b, 'nl'));
+  return namen.length ? `Samen met ${namen.join(', ')}` : 'Geen partners vermeld in de data';
+}
+function orgRij(o, d, hits, r, s, bron) {
+  const open = s.open.has(o.id); const vlaams = bron.id === 'fris'; const sid = selId(o, bron);
   const web = webadres(o.url);
-  return h('li.org' + (open ? '.open' : ''), null,
+  return h('li.org' + (open ? '.open' : '') + (vlaams ? '.vlaams' : ''), null,
     h('div.wie', null, h('h3', null, o.name), h('p', null, land(o.country), ' · ', ORG[o.kind] || 'Soort niet in de data')),
     h('p.cijfer', null, h('strong', null, nl.format(o.p.length)), h('span', null, o.p.length === 1 ? 'project' : 'projecten')),
-    h('p.cijfer', null, h('strong', null, nl.format(o.c.length)), h('span', null, 'keer coördinator')),
-    saveBtn('partners', o.id, bewaarPartner(o, d, r), o.name),
+    !vlaams && h('p.cijfer', null, h('strong', null, nl.format(o.c.length)), h('span', null, 'keer coördinator')),
+    saveBtn('partners', sid, bewaarPartner(o, d, r, bron), o.name),
     h('button.tekstknop', { type: 'button', id: 'open-' + o.id, 'aria-expanded': String(open), 'aria-label': `${open ? 'Verberg' : 'Toon'} projecten van ${o.name}`, onclick: () => { open ? s.open.delete(o.id) : s.open.add(o.id); render(); } }, open ? 'Verberg projecten' : 'Toon projecten', icon('chevron-down')),
-    open && h('div.projecten', null, h('ul', null, o.p.slice(0, s.alle.has(o.id) ? undefined : 8).map((i) => { const p = d.projects[i]; return h('li', null, ext(projectUrl(d, p), h('b', null, p[1] || p[0])), o.c.includes(i) && h('em', null, 'coördinator'), h('span', { lang: 'en' }, p[2]), h('small', null, `${p[3] || 'start onbekend'} tot ${p[4] || 'einde onbekend'} · gevonden: `, waarom(hits.get(i)))); })),
-      o.p.length > 8 && !s.alle.has(o.id) && h('button.tekstknop', { type: 'button', id: 'alle-' + o.id, onclick: () => { s.alle.add(o.id); render(); } }, `Toon alle ${o.p.length} projecten`), web ? h('p', null, ext(web, 'Website van de organisatie')) : h('p.klein', null, 'Geen website in de data.')));
+    open && h('div.projecten', null, h('ul', null, o.p.slice(0, s.alle.has(o.id) ? undefined : 8).map((i) => { const p = d.projects[i]; const url = projectUrl(bron, p); const naam = p[1] || (vlaams ? p[2] : p[0]); return h('li', null, url ? ext(url, h('b', { lang: 'en' }, naam)) : h('b.titel', { lang: 'en' }, naam), o.c.includes(i) && h('em', null, 'coördinator'), naam !== p[2] && h('span', { lang: 'en' }, p[2]), vlaams && h('span.samen', null, samenMet(o, d, i)), h('small', null, `${p[3] || 'start onbekend'} tot ${p[4] || 'einde onbekend'} · gevonden: `, waarom(hits.get(i)))); })),
+      o.p.length > 8 && !s.alle.has(o.id) && h('button.tekstknop', { type: 'button', id: 'alle-' + o.id, onclick: () => { s.alle.add(o.id); render(); } }, `Toon alle ${o.p.length} projecten`), web ? h('p', null, ext(web, 'Website van de organisatie')) : !vlaams && h('p.klein', null, 'Geen website in de data.')));
 }
 
 function selectie() {
@@ -440,19 +459,19 @@ function selectie() {
       saveBtn('calls', x.id, x, `call ${x.title}`))))),
     ps.length > 0 && h('section', null, h('h2', null, veel(ps.length, 'partner', 'partners')), h('ul.bewaard', null, ps.map((x) => h('li.b-partner', null,
       h('div', null, h('h3', null, x.name), h('p', null, land(x.country), ' · ', ORG[x.kind] || 'Soort niet in de data'),
-        h('p', null, h('b', null, veel(x.n, 'project', 'projecten')), ` over ${over(x)}, ${x.c} keer coördinator`, x.ruim && ' (ruim gezocht)', `. Gegevens van ${datum(x.built)}.`),
-        h('p.b-proj', null, x.n > x.projecten.length ? 'Enkele projecten: ' : 'Projecten: ', x.projecten.map((p, i) => [i ? ', ' : '', h('a', { href: p.url, target: '_blank', rel: 'noopener', title: p.titel }, p.naam)])),
+        h('p', null, h('b', null, veel(x.n, 'project', 'projecten')), ` over ${over(x)}`, x.c != null && `, ${x.c} keer coördinator`, x.ruim && ' (ruim gezocht)', `. Bron: ${x.bron || 'CORDIS'}, gegevens van ${datum(x.built)}.`),
+        h('p.b-proj', null, x.n > x.projecten.length ? 'Enkele projecten: ' : 'Projecten: ', x.projecten.map((p, i) => [i ? (x.c == null ? '; ' : ', ') : '', p.url ? h('a', { href: p.url, target: '_blank', rel: 'noopener', title: p.titel }, p.naam) : p.naam])),
         x.url && h('p', null, ext(x.url, 'Website'))),
       saveBtn('partners', x.id, x, x.name))))),
-    h('p.uitleg.papier', null, 'Bronnen: EU Funding & Tenders Portal en CORDIS, © Europese Unie. Dit is geen officiële dienst van Odisee. Controleer deadline en voorwaarden altijd op het EU-portaal.'));
+    h('p.uitleg.papier', null, 'Bronnen: EU Funding & Tenders Portal en CORDIS, © Europese Unie, en FRIS, Vlaamse overheid. Dit is geen officiële dienst van Odisee. Controleer deadline en voorwaarden altijd op het EU-portaal.'));
 }
 const uitSelectie = (x) => ({ terms: (x.q || '').split(',').filter(Boolean), nl: (x.nl || '').split(',').filter(Boolean) });
 const soortNaam = (c) => (c.soort === 'Andere' ? c.type.replace('HORIZON ', '') : `${SOORT[c.soort][0]} (${c.soort})`);
 const callsCsv = (cs) => csv(['Titel', 'Topic-ID', 'Status', 'Deadline', 'Budget (miljoen euro)', 'Verwacht aantal projecten', 'Soort project', 'EU-portaal', 'Gegevens van'],
   cs.map(({ x, c }) => (c ? [c.title, c.id, c.status === 'OPEN' ? 'Open' : 'Aangekondigd', c.deadline, c.budget?.total ?? 'niet in de data', c.budget?.grants ?? '', soortNaam(c), c.url, info.built]
     : [x.title, x.id, 'Niet meer in de lijst', x.deadline, '', '', '', x.url, info.built])));
-const partnersCsv = (ps) => csv(['Organisatie', 'Land', 'Soort', 'Projecten in het thema', 'Keer coördinator', 'Gezocht op', 'Voorbeeldprojecten', 'Links naar projecten', 'Website', 'Gegevens van'],
-  ps.map((x) => [x.name, land(x.country), ORG[x.kind] || '', x.n, x.c, x.q.split(',').join(', '), x.projecten.map((p) => p.naam).join(', '), x.projecten.map((p) => p.url).join(' '), x.url || '', x.built]));
+const partnersCsv = (ps) => csv(['Organisatie', 'Bron', 'Land', 'Soort', 'Projecten in het thema', 'Keer coördinator', 'Gezocht op', 'Voorbeeldprojecten', 'Links naar projecten', 'Website', 'Gegevens van'],
+  ps.map((x) => [x.name, x.bron || 'CORDIS', land(x.country), ORG[x.kind] || '', x.n, x.c ?? 'niet in de data', x.q.split(',').join(', '), x.projecten.map((p) => p.naam).join(' | '), x.projecten.map((p) => p.url).filter(Boolean).join(' '), x.url || '', x.built]));
 
 const fout = (t) => h('div.wrap.leegblok', { role: 'alert' }, h('h1', { tabindex: -1 }, t), h('p', null, 'Controleer je verbinding en probeer het opnieuw.'), h('button.btn.primary', { type: 'button', onclick: () => render() }, 'Opnieuw proberen'));
 const laden = () => h('div.wrap.laden', { 'aria-busy': 'true' }, h('p', null, 'Calls laden'), Array.from({ length: 5 }, () => h('div.bot')));
@@ -514,5 +533,5 @@ addEventListener('popstate', () => ga());
 $('.skip').addEventListener('click', (e) => { e.preventDefault(); main.focus(); });
 await ga(true);
 loadCalls().then((d) => $('#voet').replaceChildren(
-  h('p', null, `Gegevens van ${datum(d.built)}: calls uit het `, ext('https://ec.europa.eu/info/funding-tenders/opportunities/portal/', 'EU Funding & Tenders Portal'), ', projecten en organisaties uit ', ext('https://cordis.europa.eu/', 'CORDIS'), '. © Europese Unie. Controleer deadline en voorwaarden altijd op het EU-portaal.'),
+  h('p', null, `Gegevens van ${datum(d.built)}: calls uit het `, ext('https://ec.europa.eu/info/funding-tenders/opportunities/portal/', 'EU Funding & Tenders Portal'), ', projecten en organisaties uit ', ext('https://cordis.europa.eu/', 'CORDIS'), ', © Europese Unie. Projecten van Vlaamse hogescholen uit ', ext('https://www.researchportal.be/nl', 'FRIS'), ', Vlaamse overheid. Controleer deadline en voorwaarden altijd op het EU-portaal.'),
   h('p', null, 'Gebouwd op ', ext('https://github.com/madsberggreen/Horizon-Europe-Consortium-Finder', 'Horizon Europe Consortium Finder'), ' van Mads Lykke Berggreen, MIT-licentie.'))).catch(() => {});

@@ -223,3 +223,8 @@ h1, h2, h3, .chip { overflow-wrap: anywhere; } .chip { text-align: left; }
 /* foutschermen op de gewone linkerlijn */
 .wrap.leegblok { max-width: none; } .wrap.leegblok > p { max-width: 46rem; }
 .waarschuwing { background: var(--nevel); border-bottom: 1px solid var(--rand); } .waarschuwing .wrap { display: flex; align-items: center; gap: .75rem; padding-block: .5rem; } .waarschuwing p { flex: 1; }
+
+/* keuze tussen Horizon Europe en Vlaamse hogescholen */
+.bronkeuze { margin-top: 1.25rem; } .bronkeuze + .uitleg { margin-top: 1rem; } .bron.boven { margin-top: 1.75rem; }
+.org.vlaams { grid-template-columns: minmax(0, 1fr) 6rem 44px; } .projecten .samen { color: var(--leisteen); font-size: 1rem; } .projecten b.titel { display: block; padding-top: .6rem; } .projecten .ext > b { flex: 0 1 auto; }
+@media (max-width: 40rem) { .bronkeuze { display: flex; } .bronkeuze button { flex: 1; padding: 0 .5rem; } .org.vlaams { grid-template-columns: minmax(0, 1fr) 44px; } .org.vlaams .wie { grid-column: 1; } .org.vlaams .save { grid-area: 1 / 2; } }

@@ -12,6 +12,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import prepare  # noqa: E402
 
+fris = prepare.fris
+
 RAW = json.dumps({"budgetTopicActionMap": {"1": [{"action": "HORIZON-X-01 - RIA", "budgetYearMap": {"2027": "12000000"},
                                                   "expectedGrants": 3, "minContribution": 3e6, "maxContribution": 4e6}]}})
 
@@ -19,6 +21,24 @@ RAW = json.dumps({"budgetTopicActionMap": {"1": [{"action": "HORIZON-X-01 - RIA"
 def gz(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(gzip.compress(text.encode()))
+
+
+def soap(total=2, title="Care"):
+    """Antwoord zoals FRIS het geeft, met een persoon en een financier die niet mogen meekomen."""
+    def txt(tag, en, nl=""):
+        return (f'<f:{tag}><f:texts><f:text locale="en">{en}</f:text><f:text locale="nl">{nl}</f:text></f:texts></f:{tag}>')
+
+    def org(name, external):
+        return f"<f:organisation><f:external>{external}</f:external>{txt('name', name)}</f:organisation>"
+    first = ('<f:project uuid="u1">' + txt("name", title, "Zorg") + txt("projectAbstract", "&lt;p&gt;Better &amp;amp; safer&lt;/p&gt;")
+             + "<f:startDate>2024-01-01T00:00:00</f:startDate><f:keywords><f:keyword locale='nl'>Verpleegkunde</f:keyword>"
+             "<f:keyword locale='en'>Nursing</f:keyword></f:keywords><f:participants><f:participant><f:person>"
+             "<f:lastName>Geheim</f:lastName></f:person><f:assignment>" + org("Research Group", "false")
+             + "</f:assignment></f:participant><f:participant>" + org("KU Leuven", "true") + "</f:participant><f:participant>"
+             + org("Odisee vzw", "true") + "</f:participant></f:participants><f:projectFunding>" + org("Funder", "true")
+             + "</f:projectFunding></f:project>")
+    second = '<f:project uuid="u2">' + txt("name", "", "Alleen Nederlands") + "</f:project>"
+    return (f'<r xmlns:f="http://fris.ewi.be/"><queryResult total="{total}">{first}{second}</queryResult></r>').encode()
 
 
 def fake_get(name):
@@ -46,6 +66,9 @@ class Prepare(unittest.TestCase):
             p = mock.patch.object(prepare, k, v)
             p.start()
             self.addCleanup(p.stop)
+        p = mock.patch.object(fris, "request", lambda school: soap())
+        p.start()
+        self.addCleanup(p.stop)
         out = contextlib.redirect_stdout(io.StringIO())
         out.__enter__()
         self.addCleanup(out.__exit__, None, None, None)
@@ -58,11 +81,34 @@ class Prepare(unittest.TestCase):
         call = self.read("calls.json")[0]
         self.assertEqual(call["budget"], {"total": 12.0, "grants": 3, "lo": 3.0, "hi": 4.0})
         self.assertEqual((call["deadlines"], call["keywords"], call["text"]), (["2099-01-01", "2099-02-01"], ["Nursing"], ""))
-        d = self.read("projects.json")
+        d = self.read("cordis/projects.json")
         self.assertEqual([p[2] for p in d["projects"]], ["Nursing; care"])  # project met 1 deelnemer telt niet mee
         self.assertEqual(d["links"], [[1, 2, 4]])  # dubbele rij samengevoegd, eerste is coördinator
+        m = self.read("manifest.json")["sources"][1]
+        self.assertEqual((m["total"], m["projects"]), (2, 1))
+
+    def test_fris_leest_alleen_wat_nodig_is(self):
+        a, b = fris.parse(soap(), "DOSP_HoGent")
+        self.assertEqual((a["title"], a["summary"], a["keywords"], a["start"]), ("Care", "Better & safer", ["Nursing"], "2024-01-01"))
+        self.assertEqual([o["name"] for o in a["partners"]], ["HOGENT", "KU Leuven", "Odisee"])
+        self.assertNotIn("Geheim", json.dumps([a, b]))
+        self.assertEqual(b["title"], "Alleen Nederlands")
+        with self.assertRaisesRegex(ValueError, "niet alle"):
+            fris.parse(soap(total=300), "DOSP_HoGent")
+
+    def test_fris_zelfde_project_telt_een_keer(self):
+        p = fris.merge(fris.parse(soap(), "DOSP_HoGent") + fris.parse(soap(), "DOSP_PXL"))
+        self.assertEqual(len(p), 2)
+        self.assertEqual({o["name"] for o in p[0]["partners"]}, {"HOGENT", "KU Leuven", "Odisee", "Hogeschool PXL"})
+
+    def test_zonder_fris_werkt_de_rest(self):
+        with mock.patch.object(fris, "request", mock.Mock(side_effect=OSError("weg"))):
+            prepare.update()
         m = self.read("manifest.json")
-        self.assertEqual((m["projects"], m["consortia"]), (2, 1))
+        self.assertTrue(m["sources"][2]["missing"])
+        self.assertTrue((self.dir / "data" / "cordis" / "projects.json").exists())
+        prepare.update()  # volgende start: opnieuw proberen
+        self.assertNotIn("missing", self.read("manifest.json")["sources"][2])
 
     def test_ontbrekend_budget_blijft_leeg(self):
         self.assertIsNone(prepare.eu_calls.budget("", "HORIZON-X-01"))

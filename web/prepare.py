@@ -19,18 +19,19 @@ WEB = Path(__file__).resolve().parent
 sys.path.insert(0, str(WEB.parent / "sources"))
 import cordis  # noqa: E402
 import eu_calls  # noqa: E402
+import fris  # noqa: E402
 
-SOURCES = [eu_calls, cordis]
+SOURCES = [eu_calls, cordis, fris]
 BASE = "https://raw.githubusercontent.com/madsberggreen/Horizon-Europe-Consortium-Finder/data/"
 CACHE, OUT = WEB / ".cache", WEB / "data"
-VERSION = 2       # verhoog dit als het formaat van web/data/ verandert
+VERSION = 3       # verhoog dit als het formaat van web/data/ verandert
 SHARDS = 256      # de index is verdeeld over zoveel bestanden; één zoekwoord laadt er één
-MIN_PARTNERS = 3  # zoals in analyse_cordis.py: vanaf drie deelnemers is het een consortium
 
 CALL = {"id": str, "title": str, "status": str, "deadlines": list, "opening": str, "type": str, "group": str,
         "keywords": list, "budget": (dict, type(None)), "url": str, "text": str}
-PROJECT = {"id": str, "acronym": str, "title": str, "summary": str, "keywords": list, "start": str, "end": str,
-           "partners": list}
+PROJECT = {"id": str, "acronym": str, "title": str, "summary": str, "keywords": list, "url": str, "start": str,
+           "end": str, "partners": list}
+PARTNER = {"id": str, "name": str, "country": str, "kind": str, "url": str, "coordinator": bool}
 
 
 def check(items, fields, name):
@@ -43,6 +44,9 @@ def check(items, fields, name):
         if wrong or set(i) - set(fields) or not i["id"] or i["id"] in seen:
             raise ValueError(f"{name}: verkeerd formaat of dubbele ID bij {i.get('id')!r} {wrong}")
         seen.add(i["id"])
+        for o in i.get("partners", []):
+            if set(o) != set(PARTNER) or not all(isinstance(o[k], t) for k, t in PARTNER.items()):
+                raise ValueError(f"{name}: verkeerd formaat van een deelnemer bij {i['id']!r}")
     return items
 
 
@@ -88,39 +92,50 @@ def write(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def build(raw, out, built):
-    calls, projects, sources, total = [], [], [], 0
-    for m in SOURCES:
-        n = len(sources)
-        sources.append(m.SOURCE)
-        if m.SOURCE["kind"] == "calls":
-            calls += [{**c, "source": n} for c in check(m.load(raw), CALL, m.SOURCE["name"])]
-        else:
-            items = check(m.load(raw), PROJECT, m.SOURCE["name"])
-            total += len(items)
-            projects += [{**p, "source": n} for p in items if len(p["partners"]) >= MIN_PARTNERS]
+def write_projects(folder, projects):
     orgs, links = {}, []
     for p in projects:
         links.append([])
         for o in p["partners"]:
-            row = orgs.setdefault((p["source"], o["id"]), [len(orgs), o])
+            row = orgs.setdefault(o["id"], [len(orgs), o])
             links[-1].append(row[0] * 2 + o["coordinator"])
-    tmp = out.with_name(out.name + ".nieuw")
-    shutil.rmtree(tmp, ignore_errors=True)
-    (tmp / "index").mkdir(parents=True)
-    write(tmp / "calls.json", calls)
-    write(tmp / "projects.json", {
-        "projects": [[p["id"], p["acronym"], p["title"], p["start"][:4], p["end"][:4], p["source"]] for p in projects],
+    (folder / "index").mkdir(parents=True)
+    write(folder / "projects.json", {
+        "projects": [[p["id"], p["acronym"], p["title"], p["start"][:4], p["end"][:4], p["url"]] for p in projects],
         "orgs": [[o["id"], o["name"], o["country"], o["kind"], o["url"]] for _, o in orgs.values()],
         "links": links})
     for n, s in enumerate(build_index(projects)):
-        write(tmp / "index" / f"{n}.json", s)
-    write(tmp / "manifest.json", {"version": VERSION, "built": built, "shards": SHARDS, "sources": sources,
-                                  "calls": len(calls), "projects": total, "consortia": len(projects),
-                                  "minPartners": MIN_PARTNERS})
+        write(folder / "index" / f"{n}.json", s)
+
+
+def build(raw, out, built):
+    """Elke projectbron krijgt een eigen map, zodat tellingen nooit door elkaar lopen."""
+    tmp = out.with_name(out.name + ".nieuw")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    calls, sources = [], []
+    for m in SOURCES:
+        src = {**m.SOURCE, "built": built}
+        folder = raw
+        if hasattr(m, "fetch"):  # bron met een eigen manier van ophalen
+            folder = CACHE / src["id"]
+            if not (folder / m.FILES[0]).exists():
+                sources.append({**src, "built": None, "missing": True})
+                continue
+            src["built"] = m.built(folder)
+        if src["kind"] == "calls":
+            calls += check(m.load(folder), CALL, src["name"])
+        else:
+            items = check(m.load(folder), PROJECT, src["name"])
+            projects = [p for p in items if len(p["partners"]) >= src["min_partners"]]
+            write_projects(tmp / src["id"], projects)
+            src.update(total=len(items), projects=len(projects))
+        sources.append(src)
+    write(tmp / "calls.json", calls)
+    write(tmp / "manifest.json", {"version": VERSION, "built": built, "shards": SHARDS, "sources": sources})
     shutil.rmtree(out, ignore_errors=True)  # pas vervangen als alles gelukt is
     tmp.rename(out)
-    return len(calls), len(projects), len(orgs)
+    return len(calls), {s["name"]: s["projects"] for s in sources if "projects" in s}
 
 
 def get(name):
@@ -136,6 +151,35 @@ def current():
         return {}
 
 
+def fetch_extra(force):
+    """Bronnen met een eigen webservice. Lukt het niet, dan blijft de vorige versie in gebruik."""
+    for m in SOURCES:
+        if not hasattr(m, "fetch"):
+            continue
+        folder = CACHE / m.SOURCE["id"]
+        target = folder / m.FILES[0]
+        try:
+            fresh = target.exists() and dt.date.today() - dt.date.fromisoformat(m.built(folder)) < dt.timedelta(days=7)
+        except (OSError, ValueError, EOFError):
+            shutil.rmtree(folder, ignore_errors=True)
+            fresh = False
+        if fresh and not force:
+            continue
+        print(f"{m.SOURCE['name']} ophalen (ongeveer een minuut) ...", flush=True)
+        part = CACHE / (m.SOURCE["id"] + ".deel")
+        shutil.rmtree(part, ignore_errors=True)
+        part.mkdir(parents=True)
+        try:
+            m.fetch(part)
+            check(m.load(part), PROJECT, m.SOURCE["name"])
+            shutil.rmtree(folder, ignore_errors=True)
+            part.rename(folder)
+        except Exception as e:
+            shutil.rmtree(part, ignore_errors=True)
+            print(f"{m.SOURCE['name']} is nu niet bereikbaar of gaf een fout ({e}). "
+                  + ("Ik gebruik de vorige versie." if folder.exists() else "De app werkt verder zonder deze bron."))
+
+
 def update(force=False):
     """Geeft de datum van de data terug. Zonder netwerk blijft de bestaande data in gebruik."""
     have = current()
@@ -149,12 +193,14 @@ def update(force=False):
             return have["built"]
         raise SystemExit("De data kon niet opgehaald worden en er is nog geen lokale kopie. "
                          f"Controleer je internetverbinding en probeer opnieuw. ({e})")
-    if usable and have["built"] == built and not force:
+    complete = usable and not any(s.get("missing") for s in have["sources"])
+    if complete and have["built"] == built and not force:
         return built
-    print(f"Data van {built} ophalen (ongeveer 25 MB) ...", flush=True)
+    fetch_extra(force)
+    print(f"Data van {built} verwerken (de eerste keer ongeveer 25 MB) ...", flush=True)
     raw = CACHE / built
     try:
-        for name in [f for m in SOURCES for f in m.FILES]:
+        for name in [f for m in SOURCES if not hasattr(m, "fetch") for f in m.FILES]:
             target = raw / name
             if force or not target.exists():
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -162,7 +208,7 @@ def update(force=False):
                 part.write_bytes(get(name))
                 part.rename(target)
         print("Zoekindex maken ...", flush=True)
-        c, p, o = build(raw, OUT, built)
+        calls, projects = build(raw, OUT, built)
     except Exception as e:
         shutil.rmtree(raw, ignore_errors=True)  # een beschadigde download niet hergebruiken
         if usable:
@@ -170,9 +216,9 @@ def update(force=False):
             return have["built"]
         raise
     for old in CACHE.iterdir():
-        if old != raw:
+        if old != raw and re.fullmatch(r"\d{4}-\d\d-\d\d", old.name):
             shutil.rmtree(old, ignore_errors=True)
-    print(f"Klaar: {c} calls, {p} projecten met minstens {MIN_PARTNERS} deelnemers, {o} organisaties.")
+    print(f"Klaar: {calls} calls, " + ", ".join(f"{n} projecten uit {k}" for k, n in projects.items()) + ".")
     return built
 
 
