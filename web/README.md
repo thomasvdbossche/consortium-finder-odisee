@@ -79,6 +79,7 @@ Zoekregels:
 - Meerdere termen verruimen de zoekopdracht: één ervan volstaat.
 - Voor partners tellen projecten met minstens drie deelnemers en de term in titel of trefwoorden. Met "Zoek ruimer" telt ook de samenvatting.
 - Vlaamse hogescholen staan apart. Daar telt elk project mee, ook zonder partners. Een project dat meerdere hogescholen met dezelfde titel en hetzelfde startjaar invoerden, telt één keer.
+- Elke dataversie heeft een eigen map in `web/data/`. Staat de app nog open terwijl de data vernieuwt, dan vraagt ze om de pagina opnieuw te laden.
 - Zoekterm en filters staan achter de `#` in het webadres. Dat deel stuurt een browser niet naar de server.
 
 ## FRIS

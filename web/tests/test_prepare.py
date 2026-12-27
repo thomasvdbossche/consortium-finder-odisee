@@ -74,7 +74,10 @@ class Prepare(unittest.TestCase):
         self.addCleanup(out.__exit__, None, None, None)
 
     def read(self, name):
-        return json.loads((self.dir / "data" / name).read_text())
+        folder = self.dir / "data"
+        if name != "manifest.json":
+            folder /= json.loads((folder / "manifest.json").read_text())["path"]
+        return json.loads((folder / name).read_text())
 
     def test_volledige_route(self):
         self.assertEqual(prepare.update(), "2026-12-21")
@@ -106,7 +109,7 @@ class Prepare(unittest.TestCase):
             prepare.update()
         m = self.read("manifest.json")
         self.assertTrue(m["sources"][2]["missing"])
-        self.assertTrue((self.dir / "data" / "cordis" / "projects.json").exists())
+        self.assertTrue(self.read("cordis/projects.json")["projects"])
         prepare.update()  # volgende start: opnieuw proberen
         self.assertNotIn("missing", self.read("manifest.json")["sources"][2])
 
@@ -131,6 +134,16 @@ class Prepare(unittest.TestCase):
             self.assertEqual(prepare.update(), "2026-12-21")
         self.assertEqual(self.read("manifest.json")["built"], "2026-12-21")
         self.assertFalse((self.dir / "cache" / "2026-12-28").exists())
+
+    def test_adres_verandert_alleen_met_de_inhoud(self):
+        def path():
+            prepare.update(force=True)
+            return self.read("manifest.json")["path"]
+        first = path()
+        self.assertEqual(path(), first)
+        with mock.patch.object(fris, "request", lambda school: soap(title="Other")):
+            self.assertNotEqual(path(), first)
+        self.assertEqual(len(list((self.dir / "data").iterdir())), 2)  # alleen manifest en de nieuwste versie
 
     def test_verkeerd_bronformaat_stopt(self):
         good = prepare.eu_calls.load

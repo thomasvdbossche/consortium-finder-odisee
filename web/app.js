@@ -55,7 +55,8 @@ const lijst = () => ({ ...termen, ...Object.fromEntries(themas.map((t) => [t.lab
 const lijsten = async () => { [themas, termen] = await Promise.all([load('themas.json'), load('termen.json')]); };
 async function loadCalls() {
   if (info) return info;
-  const [m, calls] = await Promise.all([load('data/manifest.json'), load('data/calls.json')]);
+  const m = await load('data/manifest.json');
+  const calls = await load(`data/${m.path}/calls.json`);
   const open = calls.filter((c) => c.deadlines.at(-1) >= vandaag).map(prepare);
   for (const c of open) {
     c.deadline = c.deadlines.find((x) => x >= vandaag);
@@ -64,10 +65,25 @@ async function loadCalls() {
   return (info = { ...m, calls: open });
 }
 
+/** Is er intussen een nieuwere dataversie dan die waarmee dit tabblad werkt? */
+async function vernieuwd() {
+  try {
+    const nu = await fetch('data/manifest.json', { cache: 'no-store' }).then((r) => r.json());
+    const mijn = info || await cache['data/manifest.json'];
+    return Boolean(mijn) && nu.path !== mijn.path;
+  } catch { return false; }
+}
+/** Melding bij een laadfout, met de knop die het probleem echt oplost. */
+async function laadfout(tekst) {
+  return await vernieuwd()
+    ? [h('p', null, h('b', null, 'De gegevens zijn intussen vernieuwd.'), ' Laad de pagina opnieuw om verder te gaan. Je zoekopdracht en je selectie blijven bewaard.'), h('button.btn.primary', { type: 'button', id: 'herladen', onclick: () => location.reload() }, 'Pagina opnieuw laden')]
+    : [h('p', null, `${tekst} Controleer je verbinding en probeer het opnieuw.`), h('button.btn.primary', { type: 'button', id: 'opnieuw', onclick: () => render() }, 'Opnieuw proberen')];
+}
+
 /** Projecten met hun treffers voor deze termen. De index komt in kleine stukken binnen. */
 async function zoekProjecten(terms, bron) {
-  const [data, hits] = await Promise.all([load(`data/${bron}/projects.json`),
-    projectHits(terms, (n) => load(`data/${bron}/index/${n}.json`), info.shards)]);
+  const [data, hits] = await Promise.all([load(`data/${info.path}/${bron}/projects.json`),
+    projectHits(terms, (n) => load(`data/${info.path}/${bron}/index/${n}.json`), info.shards)]);
   return { data, hits };
 }
 
@@ -371,7 +387,7 @@ async function partners(r, s) {
   let d, hits;
   try { ({ data: d, hits } = await zoekProjecten(r.terms, bron.id)); } catch (e) {
     console.error(e);
-    return [wissel, h('div.leegblok', { role: 'alert' }, h('p', null, 'De partners konden niet geladen worden. Controleer je verbinding en probeer het opnieuw.'), h('button.btn.primary', { type: 'button', id: 'opnieuw', onclick: () => render() }, 'Opnieuw proberen'))];
+    return [wissel, h('div.leegblok', { role: 'alert' }, await laadfout('De partners konden niet geladen worden.'))];
   }
   const ruim = r.p.get('ruim') === 'ja';
   const { projecten, orgs: alleOrgs } = rankPartners(d, hits, ruim);
@@ -510,7 +526,7 @@ async function render(naTekenen = () => {}) {
         }
       }
       el = r.path === '/zoek' ? resultaten(r) : r.path.startsWith('/call/') ? callScherm(r, deel) : r.path === '/selectie' ? selectie() : r.path === '/termen' ? termenScherm() : h('div.wrap.leegblok', null, h('h1', { tabindex: -1 }, 'Deze pagina bestaat niet'), h('p', null, 'Het adres klopt niet of is verouderd.'), h('a.btn.primary', { href: '#/' }, 'Nieuwe zoekopdracht'));
-    } catch (e) { console.error(e); el = fout('De gegevens konden niet geladen worden.'); }
+    } catch (e) { console.error(e); el = h('div.wrap.leegblok', { role: 'alert' }, h('h1', { tabindex: -1 }, 'Dit scherm kon niet geladen worden'), await laadfout('De gegevens zijn niet bereikbaar.')); }
     if (mijn !== beurt) return;
     document.body.className = '';
   }

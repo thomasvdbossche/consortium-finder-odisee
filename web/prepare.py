@@ -7,6 +7,7 @@
 web/data/ en web/.cache/ staan niet in Git en mag je altijd wissen.
 """
 import datetime as dt
+import hashlib
 import json
 import re
 import shutil
@@ -24,7 +25,7 @@ import fris  # noqa: E402
 SOURCES = [eu_calls, cordis, fris]
 BASE = "https://raw.githubusercontent.com/madsberggreen/Horizon-Europe-Consortium-Finder/data/"
 CACHE, OUT = WEB / ".cache", WEB / "data"
-VERSION = 3       # verhoog dit als het formaat van web/data/ verandert
+VERSION = 4       # verhoog dit als het formaat van web/data/ verandert
 SHARDS = 256      # de index is verdeeld over zoveel bestanden; één zoekwoord laadt er één
 
 CALL = {"id": str, "title": str, "status": str, "deadlines": list, "opening": str, "type": str, "group": str,
@@ -108,11 +109,20 @@ def write_projects(folder, projects):
         write(folder / "index" / f"{n}.json", s)
 
 
+def fingerprint(folder):
+    """Naam van een dataversie, afgeleid van de inhoud: gelijke data houdt hetzelfde adres."""
+    h = hashlib.sha256()
+    for f in sorted(p for p in folder.rglob("*") if p.is_file()):
+        h.update(f.relative_to(folder).as_posix().encode() + b"\0" + f.read_bytes())
+    return h.hexdigest()[:12]
+
+
 def build(raw, out, built):
     """Elke projectbron krijgt een eigen map, zodat tellingen nooit door elkaar lopen."""
     tmp = out.with_name(out.name + ".nieuw")
     shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
+    data = tmp / "data"
+    data.mkdir(parents=True)
     calls, sources = [], []
     for m in SOURCES:
         src = {**m.SOURCE, "built": built}
@@ -128,11 +138,14 @@ def build(raw, out, built):
         else:
             items = check(m.load(folder), PROJECT, src["name"])
             projects = [p for p in items if len(p["partners"]) >= src["min_partners"]]
-            write_projects(tmp / src["id"], projects)
+            write_projects(data / src["id"], projects)
             src.update(total=len(items), projects=len(projects))
         sources.append(src)
-    write(tmp / "calls.json", calls)
-    write(tmp / "manifest.json", {"version": VERSION, "built": built, "shards": SHARDS, "sources": sources})
+    write(data / "calls.json", calls)
+    # Eigen map per versie: een tabblad dat nog openstaat, kan zo nooit oude en nieuwe data mengen.
+    path = fingerprint(data)
+    data.rename(tmp / path)
+    write(tmp / "manifest.json", {"version": VERSION, "path": path, "built": built, "shards": SHARDS, "sources": sources})
     shutil.rmtree(out, ignore_errors=True)  # pas vervangen als alles gelukt is
     tmp.rename(out)
     return len(calls), {s["name"]: s["projects"] for s in sources if "projects" in s}
