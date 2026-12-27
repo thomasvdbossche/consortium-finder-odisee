@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { matchCall, norm, prepare, projectHits, ranges, rankPartners, snippet } from '../search.js';
+import { matchCall, norm, prepare, projectHits, ranges, rankPartners, snippet, lijktOp, vertaal } from '../search.js';
 
 const WEB = fileURLToPath(new URL('..', import.meta.url));
 const python = (code, input) => JSON.parse(execFileSync('python3', ['-c', `import json,sys\nsys.path.insert(0,${JSON.stringify(WEB)})\nimport prepare as p\nd=json.load(sys.stdin)\n${code}`], { input: JSON.stringify(input), maxBuffer: 1e8 }));
@@ -65,4 +65,14 @@ test('partners: telt projecten en coördinator, ruim telt ook samenvattingen', (
   assert.equal(kern.projecten, 1);
   assert.deepEqual(kern.orgs.map((o) => [o.name, o.p.length, o.c.length]), [['VIA', 1, 1], ['Odisee', 1, 0]]);
   assert.deepEqual(rankPartners(d, hits, true).orgs[0], { id: '9', name: 'Odisee', country: 'BE', kind: 'HES', url: '', p: [0, 1], c: [1] });
+});
+
+test('Nederlandse termen worden vertaald, Engelse blijven staan', () => {
+  const l = { zorg: ['health care'], onderwijs: ['education'], 'artificiële intelligentie': ['artificial intelligence'], ouderenzorg: ['elderly care'] };
+  assert.deepEqual(vertaal('Zorg en onderwijs, robots', l), { terms: ['health care', 'education', 'robots'], nl: ['zorg', 'onderwijs'] });
+  assert.deepEqual(vertaal('Artificiele  Intelligentie', l).terms, ['artificial intelligence']);
+  assert.deepEqual(vertaal('arts en crafts', l), { terms: ['arts en crafts'], nl: [] });
+  assert.deepEqual(vertaal(' , ', l), { terms: [], nl: [] });
+  assert.deepEqual(lijktOp('zorgverlening', l), ['zorg']);
+  assert.deepEqual(lijktOp('ai', l), []);
 });

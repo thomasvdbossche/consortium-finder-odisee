@@ -1,4 +1,4 @@
-import { matchCall, norm, prepare, ranges, snippet } from './search.js';
+import { lijktOp, matchCall, prepare, ranges, snippet, vertaal } from './search.js';
 
 /* ---------- hulpjes ---------- */
 const $ = (s) => document.querySelector(s);
@@ -46,17 +46,19 @@ function mark(text, terms) {
 /* ---------- data ---------- */
 const cache = {};
 const load = (url) => (cache[url] ??= fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch((e) => { delete cache[url]; throw e; }));
-const themas = await load('themas.json').catch(() => []);
-let info = null;
+let themas = [], termen = {}, info = null;
+/** Nederlandse woorden naar Engelse zoektermen: de lijst en de namen van de thema's. */
+const lijst = () => ({ ...termen, ...Object.fromEntries(themas.map((t) => [t.label.toLowerCase(), t.terms])) });
+const lijsten = async () => { [themas, termen] = await Promise.all([load('themas.json'), load('termen.json')]); };
 async function loadCalls() {
   if (info) return info;
-  const d = await load('data/calls.json');
-  d.calls = d.calls.filter((c) => c.deadlines.at(-1) >= vandaag).map(prepare);
-  for (const c of d.calls) {
+  const [m, calls] = await Promise.all([load('data/manifest.json'), load('data/calls.json')]);
+  const open = calls.filter((c) => c.deadlines.at(-1) >= vandaag).map(prepare);
+  for (const c of open) {
     c.deadline = c.deadlines.find((x) => x >= vandaag);
     c.soort = soortVan(c.type);
   }
-  return (info = d);
+  return (info = { ...m, calls: open });
 }
 
 /* ---------- vaktaal ---------- */
@@ -79,7 +81,8 @@ const TERMIJN = { 90: 'Binnen 3 maanden', 180: 'Binnen 6 maanden', 365: 'Binnen 
 function route() {
   const [path, qs] = location.hash.replace(/^#/, '').split('?');
   const p = new URLSearchParams(qs);
-  return { path: path || '/', p, terms: (p.get('q') || '').split(',').map((s) => s.trim()).filter(Boolean) };
+  const deel = (k) => [...new Set((p.get(k) || '').split(',').map((s) => s.trim()).filter(Boolean))];
+  return { path: path || '/', p, terms: deel('q'), nl: deel('nl') };
 }
 const link = (path, p) => { const s = new URLSearchParams(p).toString(); return '#' + path + (s ? '?' + s : ''); };
 function setParams(change) {
@@ -88,7 +91,18 @@ function setParams(change) {
   history.replaceState(history.state, '', link(path, p));
   render();
 }
-const themaVan = (terms) => terms.length && themas.find((t) => terms.every((x) => t.terms.includes(x)));
+/** Zoekterm en vertaling, om mee te geven aan een ander scherm. */
+const zoekP = (r) => ({ ...(r.terms.length && { q: r.terms.join(',') }), ...(r.nl.length && { nl: r.nl.join(',') }) });
+const themaP = (t) => ({ q: t.terms.join(',') });
+const zelfde = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+/** Naam van de zoekopdracht: het thema of Nederlandse woord als de termen precies kloppen, anders de termen zelf. */
+function naamVan(r) {
+  const t = themas.find((x) => zelfde(r.terms, x.terms));
+  if (t) return t.label.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase());
+  const alle = lijst(); const uit = [...new Set(r.nl.flatMap((w) => alle[w] || []))];
+  if (r.nl.length && zelfde(r.terms, uit)) return r.nl.join(' en ');
+  return r.terms.slice(0, 3).join(', ') + (r.terms.length > 3 ? ` en nog ${veel(r.terms.length - 3, 'term', 'termen')}` : '');
+}
 
 /* ---------- selectie, alleen in deze browser ---------- */
 const KEY = 'consortiumzoeker-selectie';
@@ -114,11 +128,12 @@ function zoekVeld(id, label, knop, hint) {
   const input = h('input', { id, name: 'q', type: 'search', placeholder: hint, autocomplete: 'off', enterkeyhint: 'search' });
   return h('form.zoek', { role: 'search', onsubmit: (e) => {
     e.preventDefault();
-    const nieuw = input.value.split(',').map((s) => s.trim()).filter(Boolean);
-    if (!nieuw.length) return input.focus();
-    const uit = nieuw.flatMap((w) => themas.find((t) => t.label.toLowerCase() === w.toLowerCase())?.terms || [w]);
-    const { path, p, terms } = route();
-    if (path === '/zoek') { input.value = ''; setParams({ q: [...new Set([...terms, ...uit])].join(',') }); } else location.hash = link('/zoek', { q: uit.join(',') });
+    const nieuw = vertaal(input.value, lijst());
+    if (!nieuw.terms.length) return input.focus();
+    const r = route();
+    if (r.path === '/') { location.hash = link('/zoek', zoekP(nieuw)); return; }
+    input.value = '';
+    setParams(zoekP({ terms: [...new Set([...r.terms, ...nieuw.terms])], nl: [...new Set([...r.nl, ...nieuw.nl])] }));
   } }, h('label' + (id === 'zoek-start' ? '.sr' : ''), { for: id }, label), h('div.zoekbalk', null, icon('search'), input, h('button.btn.primary', { type: 'submit' }, knop)));
 }
 
@@ -129,9 +144,9 @@ function start() {
       h('h1', { tabindex: -1 }, 'Vind Europese calls en mogelijke partners'),
       h('p.lead', null, 'Zoek in de open en aangekondigde calls van Horizon Europe en zie welke organisaties al samenwerkten rond jouw onderwerp.'),
       zoekVeld('zoek-start', 'Onderwerp', 'Zoeken', 'Bijvoorbeeld dementia'),
-      h('p.hint', null, 'De calls zijn in het Engels. Zoek dus met Engelse termen, of begin met een thema.'),
+      h('p.hint', null, 'De calls zijn in het Engels. ', h('a', { href: '#/termen' }, 'Veelgebruikte Nederlandse termen'), ' vertaalt de app voor jou.'),
       h('div.themas', null, h('h2', null, 'Begin met een thema'),
-        h('ul', null, themas.map((t) => h('li', null, h('a', { href: link('/zoek', { q: t.terms.join(',') }) }, icon(t.icon), t.label))))))),
+        h('ul', null, themas.map((t) => h('li', null, h('a', { href: link('/zoek', themaP(t)) }, icon(t.icon), t.label))))))),
     h('section.stappen.wrap', null, h('h2', null, 'Zo werkt het'),
       h('ol', null, [['Kies een onderwerp', 'Een eigen term of een van de thema’s.'], ['Vergelijk calls', 'Deadline, budget en status staan naast elkaar.'], ['Bekijk partners', 'Zie wie al meewerkte aan projecten over dit onderwerp.'], ['Bewaar je selectie', 'Neem calls en partners mee naar je overleg.']].map(([a, b]) => h('li', null, h('h3', null, a), h('p', null, b))))),
   ];
@@ -159,9 +174,16 @@ function zoekCalls({ p, terms }) {
   return { alle, lijst, f };
 }
 
+const oud = () => dagen(info.built) < -14;
 function statusEl(c) {
   return c.status === 'OPEN' ? h('span.status.open', null, icon('circle-dot'), 'Open')
     : h('span.status', null, icon('clock'), 'Aangekondigd');
+}
+function opening(c) {
+  if (!c.opening) return 'openingsdatum niet in de data';
+  if (c.status === 'OPEN') return `sinds ${datum(c.opening)}`;
+  // Tussen twee wekelijkse kopieën kan een aangekondigde call al geopend zijn.
+  return c.opening > vandaag ? `opent ${datum(c.opening)}` : `zou openen op ${datum(c.opening)}, zie EU-portaal`;
 }
 function deadlineEl(c) {
   const n = c.deadlines.length;
@@ -203,17 +225,20 @@ function actief(r, f) {
 }
 const WIS = { status: '', termijn: '', soort: '', kern: '' };
 
+function termenBlok(r) {
+  return r.terms.length ? h('div.termen', null, h('span', null, 'Gezocht op'), h('ul', null, r.terms.map((t, i) => h('li', null, h('button.chip', { type: 'button', id: 'term-' + i, 'aria-label': `Term ${t} weglaten`, onclick: () => setParams({ q: r.terms.filter((x) => x !== t).join(','), nl: r.terms.length > 1 ? r.nl.join(',') : '' }) }, h('span', { lang: 'en' }, t), icon('x'))))),
+    r.nl.length > 0 && h('p.vertaald', null, 'Vertaald uit het Nederlands: ', h('b', null, r.nl.join(', ')), '. ', h('a', { href: '#/termen' }, 'Bekijk de termenlijst')))
+    : h('p.termen', null, 'Voeg een term toe om op onderwerp te zoeken.');
+}
 function resultaten(r) {
-  const res = zoekCalls(r); const { lijst, alle, f } = res;
-  const thema = themaVan(r.terms); const act = actief(r, f);
-  const onderwerp = thema ? thema.label.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase()) : r.terms.join(', ');
-  document.title = `${lijst.length} calls${onderwerp ? ' over ' + onderwerp : ''} | Consortiumzoeker`;
+  const res = zoekCalls(r); const { lijst: calls, alle, f } = res;
+  const act = actief(r, f); const onderwerp = naamVan(r);
+  document.title = `${veel(calls.length, 'call', 'calls')}${onderwerp ? ' over ' + onderwerp : ''} | Consortiumzoeker`;
   paneel(r, res);
   return h('div.wrap.res', null,
     h('div.res-kop', null,
-      h('h1', { tabindex: -1 }, veel(lijst.length, 'call', 'calls'), onderwerp ? ` over ${onderwerp}` : ' in totaal', act.length ? h('span.van', null, ` van ${alle.length}`) : null),
-      r.terms.length > 0 && h('div.termen', null, h('span', null, 'Gezocht op'), h('ul', null, r.terms.map((t, i) => h('li', null, h('button.chip', { type: 'button', id: 'term-' + i, 'aria-label': `Term ${t} weglaten`, onclick: () => setParams({ q: r.terms.filter((x) => x !== t).join(',') }) }, h('span', { lang: 'en' }, t), icon('x')))))),
-      zoekVeld('zoek-meer', 'Engelse term toevoegen', 'Toevoegen', 'Extra term')),
+      h('h1', { tabindex: -1 }, veel(calls.length, 'call', 'calls'), onderwerp ? ` over ${onderwerp}` : ' in totaal', act.length ? h('span.van', null, ` van ${alle.length}`) : null),
+      termenBlok(r), zoekVeld('zoek-meer', 'Term toevoegen', 'Toevoegen', 'Extra term')),
     alle.length > 0 && h('aside.filters', { 'aria-label': 'Filters' }, h('h2', null, 'Filters'), filterVelden(r, res, 'f-')),
     h('div.res-lijst' + (alle.length ? '' : '.breed'), null,
       alle.length > 0 && h('div.balk', null,
@@ -222,25 +247,44 @@ function resultaten(r) {
           act.length > 1 && h('button.tekstknop', { type: 'button', id: 'wis-alles', onclick: () => setParams(WIS) }, 'Alle filters wissen')),
         h('label.sorteer', null, 'Sorteer op', h('select', { id: 'sorteer', onchange: (e) => setParams({ sort: e.target.value }) },
           [['', 'Overeenkomst'], ['vroeg', 'Vroegste deadline'], ['laat', 'Laatste deadline']].map(([v, l]) => h('option', { value: v, selected: (r.p.get('sort') || '') === v }, l))))),
-      lijst.length ? h('ul.calls', null, lijst.map(({ c, hits }) => callRij(c, hits, r))) : geenCalls(r, alle, act)));
+      h('p.bron', null, 'Bron: ', info.sources[0].name, `, gegevens van ${datum(info.built)}.`, oud() && ' Deze gegevens zijn ouder dan twee weken: recente wijzigingen kunnen ontbreken.'),
+      calls.length ? h('ul.calls', null, calls.map(({ c, hits }) => callRij(c, hits, r))) : geenCalls(r, alle, act)));
 }
 function callRij(c, hits, r) {
-  const q = new URLSearchParams({ q: r.terms.join(',') });
   return h('li.call', null,
-    h('div.wat', null, h('h2', { lang: 'en' }, h('a', { href: link('/call/' + encodeURIComponent(c.id), r.terms.length ? q : '') }, mark(c.title, r.terms))),
+    h('div.wat', null, h('h2', { lang: 'en' }, h('a', { href: link('/call/' + encodeURIComponent(c.id), zoekP(r)) }, mark(c.title, r.terms))),
       h('p.id', null, c.id, ' · ', c.soort === 'Andere' ? c.type.replace('HORIZON ', '') : SOORT[c.soort][0]),
       h('p.snip', { lang: 'en' }, c.text ? mark(snippet(c.text, r.terms), r.terms) : h('span.leeg', { lang: 'nl' }, 'Geen beschrijving in de data, zie EU-portaal.')),
       hits.length > 0 && h('p.waarom', null, 'Gevonden: ', waarom(hits))),
-    h('div.feiten', null, h('div.f-status', null, statusEl(c), c.status !== 'OPEN' && c.opening && h('span', null, `opent ${datum(c.opening)}`)), h('div.f-dead', null, h('span.lbl', null, 'Deadline'), deadlineEl(c)), h('div.f-bud', null, h('span.lbl', null, 'Budget'), budgetEl(c.budget))),
+    h('div.feiten', null, h('div.f-status', null, statusEl(c), h('span', null, opening(c))), h('div.f-dead', null, h('span.lbl', null, 'Deadline'), deadlineEl(c)), h('div.f-bud', null, h('span.lbl', null, 'Budget'), budgetEl(c.budget))),
     saveBtn('calls', c.id, bewaarCall(c, r), `call ${c.title}`));
 }
 const bewaarCall = (c, r) => ({ id: c.id, title: c.title, deadline: c.deadline, q: r.terms.join(',') });
+/** Zinvolle suggesties: lijkende Nederlandse termen, of losse woorden die wel iets opleveren. */
+function hulp(r) {
+  const alle = lijst(); const nl = [...new Set(r.terms.flatMap((t) => lijktOp(t, alle)))].slice(0, 5);
+  const los = [...new Set(r.terms.flatMap((t) => t.split(/\s+/).length > 1 ? t.split(/\s+/) : []))].filter((w) => w.length > 3)
+    .map((w) => [w, info.calls.filter((c) => matchCall(c, [w]).length).length]).filter(([, n]) => n).slice(0, 5);
+  const knoppen = (items) => h('ul.themas-licht', null, items.map(([label, p, lang]) => h('li', null, h('a.btn', { href: link('/zoek', p), lang }, label))));
+  return [
+    h('p', null, 'De calls zijn in het Engels. Controleer de spelling of probeer een ruimere Engelse term.'),
+    nl.length > 0 && [h('p', null, 'Deze Nederlandse termen kan de app wel vertalen:'), knoppen(nl.map((k) => [k, { q: alle[k].join(','), nl: k }]))],
+    los.length > 0 && [h('p', null, 'Afzonderlijk leveren deze woorden wel calls op:'), knoppen(los.map(([w, n]) => [`${w} (${n})`, { q: w }, 'en']))],
+  ].flat(3).filter(Boolean);
+}
+function termenScherm() {
+  document.title = 'Nederlandse termen | Consortiumzoeker';
+  return h('div.wrap.selectie', null, h('h1', { tabindex: -1 }, 'Nederlandse termen'),
+    h('p.uitleg', null, 'De calls en projecten zijn in het Engels. Typ je een van deze woorden, dan zoekt de app op de Engelse termen ernaast. Je kunt ze daarna nog aanpassen. Andere Nederlandse woorden worden niet vertaald.'),
+    h('div.tabel', null, h('table', null, h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Nederlands'), h('th', { scope: 'col' }, 'Engelse zoektermen'))),
+      h('tbody', null, Object.entries(lijst()).sort((a, b) => a[0].localeCompare(b[0], 'nl')).map(([k, v]) => h('tr', null, h('th', { scope: 'row' }, h('a', { href: link('/zoek', { q: v.join(','), nl: k }) }, k)), h('td', { lang: 'en' }, v.join(', '))))))));
+}
 function geenCalls(r, alle, act) {
   return h('div.leegblok', null,
     h('h2', null, alle.length ? 'Geen calls met deze filters' : 'Geen calls gevonden'),
     alle.length ? [h('p', null, `Zonder filters zijn er ${veel(alle.length, 'call', 'calls')} voor deze zoekopdracht.`), act.length > 0 && h('button.btn.primary', { type: 'button', id: 'wis-leeg', onclick: () => setParams(WIS) }, 'Alle filters wissen')]
-      : [h('p', null, 'De calls zijn in het Engels. Probeer een Engelse of een ruimere term, of begin met een thema.'),
-        h('ul.themas-licht', null, themas.map((t) => h('li', null, h('a.btn', { href: link('/zoek', { q: t.terms.join(',') }) }, icon(t.icon), t.label))))]);
+      : [...hulp(r), h('p', null, 'Of begin met een thema:'),
+        h('ul.themas-licht', null, themas.map((t) => h('li', null, h('a.btn', { href: link('/zoek', themaP(t)) }, icon(t.icon), t.label))))]);
 }
 function paneel(r, res) {
   dialog.replaceChildren(h('div.fp-kop', null, h('h2', { id: 'fp-titel' }, 'Filters'), h('button.save', { type: 'button', 'aria-label': 'Filters sluiten', onclick: () => dialog.close() }, icon('x'))),
@@ -264,7 +308,7 @@ async function callScherm(r) {
       h('h1', { tabindex: -1, lang: 'en' }, c.title),
       h('p.id', null, c.id, ' · ', c.cluster),
       h('dl.kern', null,
-        h('div', null, h('dt', null, 'Status'), h('dd', null, h('strong', null, statusEl(c)), h('span', null, c.opening ? `${c.opening <= vandaag ? 'open sinds' : 'opent op'} ${datum(c.opening)}` : 'openingsdatum niet in de data'))),
+        h('div', null, h('dt', null, 'Status'), h('dd', null, h('strong', null, statusEl(c)), h('span', null, opening(c)))),
         h('div', null, h('dt', null, 'Deadline'), h('dd', null, deadlineEl(c))),
         h('div', null, h('dt', null, 'Budget van de call'), h('dd', null, budgetEl(c.budget, true))),
         h('div', null, h('dt', null, 'Soort project'), h('dd', null, h('strong', null, c.soort === 'Andere' ? c.type.replace('HORIZON ', '') : `${naam} (${c.soort})`), h('span', null, uitleg)))),
@@ -340,18 +384,22 @@ async function render() {
   const n = Object.keys(sel.calls).length + Object.keys(sel.partners).length;
   $('#nav-selectie').replaceChildren(icon('bookmark'), h('span.lang', null, 'Mijn selectie'), h('span.telling', null, String(n), h('span.sr', null, ' bewaard')));
   let el;
+  try { await lijsten(); } catch { if (mijn === beurt) main.replaceChildren(fout('De app kon niet geladen worden.')); return; }
   if (r.path === '/') { document.title = 'Consortiumzoeker'; el = start(); } else {
     if (!info) { document.body.className = ''; main.replaceChildren(laden()); }
     try {
-      if (r.path !== '/selectie') await loadCalls();
-      el = r.path === '/zoek' ? resultaten(r) : r.path.startsWith('/call/') ? await callScherm(r) : r.path === '/selectie' ? selectie() : fout('Deze pagina bestaat niet.');
+      if (r.path !== '/termen') await loadCalls();
+      el = r.path === '/zoek' ? resultaten(r) : r.path.startsWith('/call/') ? await callScherm(r) : r.path === '/selectie' ? selectie() : r.path === '/termen' ? termenScherm() : fout('Deze pagina bestaat niet.');
     } catch (e) { console.error(e); el = fout('De gegevens konden niet geladen worden.'); }
     if (mijn !== beurt) return;
     document.body.className = '';
   }
   const focus = document.activeElement?.id;
   main.replaceChildren(...[el].flat());
-  if (focus && focus !== 'inhoud') document.getElementById(focus)?.focus({ preventScroll: true });
+  if (focus && focus !== 'inhoud') {
+    // Is het aangeklikte element weg, zoals een gewiste filter, ga dan naar de titel in plaats van naar het begin.
+    (document.getElementById(focus) || (dialog.open ? null : main.querySelector('h1')))?.focus({ preventScroll: true });
+  }
 }
 const plek = {}; // scrollpositie per stap in de geschiedenis
 addEventListener('scroll', () => { if (history.state?.k) plek[history.state.k] = scrollY; }, { passive: true });

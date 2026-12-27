@@ -187,3 +187,12 @@ dialog { border: 0; padding: 0; color: inherit; } dialog::backdrop { background:
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
 @media (forced-colors: active) { .sb i { background: CanvasText; } }
 .breed { grid-column: 1 / -1; }
+
+/* termen, bron, tabel */
+.top nav { display: flex; align-items: center; gap: 1.5rem; } .nav-nieuw { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: none; } .nav-nieuw:hover { text-decoration: underline; } .is-start .nav-nieuw { display: none; }
+.hero .hint a { color: var(--wit); }
+.vertaald { margin-top: .6rem; font-size: 1rem; } .bron { margin-bottom: .75rem; color: var(--leisteen); font-size: 1rem; }
+.leegblok .themas-licht { margin-top: .6rem; }
+.tabel { margin-top: 1.75rem; max-width: 56rem; } table { width: 100%; border-collapse: collapse; } th, td { padding: .6rem 1rem .6rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--lijn); } thead th { color: var(--navy); border-bottom: 2px solid var(--navy); } tbody th { font-weight: 600; width: 40%; }
+.tabel tbody a { display: inline-flex; align-items: center; min-height: 28px; }
+@media (max-width: 40rem) { .nav-nieuw { display: none; } }

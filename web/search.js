@@ -112,3 +112,31 @@ export function rankPartners(data, hits, ruim) {
   for (const o of orgs.values()) o.p.sort((a, b) => kern(b) - kern(a) || jaar(b).localeCompare(jaar(a)));
   return { projecten: n, orgs: [...orgs.values()].sort((a, b) => b.p.length - a.p.length || b.c.length - a.c.length || a.name.localeCompare(b.name)) };
 }
+
+/* ---------- Nederlandse termen (termen.json en de thema's) ---------- */
+const plat = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Zet invoer om in Engelse zoektermen. `nl` bevat de herkende Nederlandse woorden. */
+export function vertaal(invoer, lijst) {
+  const zoek = (w) => Object.keys(lijst).find((k) => plat(k) === plat(w));
+  const terms = [], nl = [];
+  for (const deel of invoer.split(/[,;]/).map((s) => s.trim()).filter(Boolean)) {
+    // 'zorg en onderwijs': alleen splitsen als elk stuk in de lijst staat.
+    const stukken = deel.split(/\s+(?:en|of)\s+/i);
+    for (const w of !zoek(deel) && stukken.every(zoek) ? stukken : [deel]) {
+      const k = zoek(w);
+      if (k) { nl.push(k); terms.push(...lijst[k]); } else terms.push(w);
+    }
+  }
+  return { terms: [...new Set(terms)], nl: [...new Set(nl)] };
+}
+
+/** Nederlandse termen die op het woord lijken, voor als niets gevonden is. */
+export function lijktOp(woord, lijst, max = 4) {
+  const w = plat(woord);
+  if (w.length < 4) return [];
+  return Object.keys(lijst).filter((k) => {
+    const p = plat(k);
+    return (p.length > 3 && w.includes(p)) || p.includes(w) || p.slice(0, 5) === w.slice(0, 5);
+  }).sort((a, b) => Math.abs(a.length - w.length) - Math.abs(b.length - w.length)).slice(0, max);
+}

@@ -1,5 +1,4 @@
 {
-  "zorg": ["healthcare", "health care", "patients"],
   "gezondheidszorg": ["healthcare", "health care"],
   "verpleegkunde": ["nursing", "nurses"],
   "vroedkunde": ["midwives", "maternal health", "childbirth", "pregnancy"],
@@ -15,7 +14,6 @@
   "autisme": ["autism"],
   "revalidatie": ["rehabilitation"],
   "kanker": ["cancer"],
-  "onderwijs": ["education", "schools"],
   "hoger onderwijs": ["higher education"],
   "lerarenopleiding": ["teacher training", "teacher education"],
   "leerkrachten": ["teachers"],
@@ -30,7 +28,6 @@
   "geletterdheid": ["literacy"],
   "meertaligheid": ["multilingualism", "multilingual"],
   "burgerschap": ["citizenship"],
-  "sociaal werk": ["social work", "social workers", "social services"],
   "armoede": ["poverty"],
   "sociale inclusie": ["social inclusion"],
   "kwetsbare groepen": ["vulnerable groups"],
